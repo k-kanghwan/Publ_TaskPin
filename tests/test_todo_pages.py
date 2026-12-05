@@ -104,3 +104,15 @@ def test_restore_brings_back_ids_names_and_order(temp_db):
     assert extra["id"] not in [page["id"] for page in todo_pages.load()]
     todo_pages.restore(before[::-1])
     assert [p["id"] for p in todo_pages.load()] == [p["id"] for p in before[::-1]]
+
+
+def test_fixed_pages():
+    pending = todo_pages.pending_page()
+    calendar = todo_pages.calendar_page()
+    assert pending["pinned"] and calendar["pinned"]
+    assert (pending["icon"], calendar["icon"]) == ("alarm", "calendar")
+    assert calendar["id"] == todo_pages.CALENDAR_ID != todo_pages.PENDING_ID
+    assert todo_pages.is_fixed(todo_pages.PENDING_ID)
+    assert todo_pages.is_fixed(todo_pages.CALENDAR_ID)
+    assert not todo_pages.is_fixed(1)
+    assert not todo_pages.is_fixed(None)
