@@ -258,7 +258,11 @@ class MonthGrid(QWidget):
         self.setMouseTracking(True)
         self.setAttribute(Qt.WA_Hover, True)
         self.setFocusPolicy(Qt.NoFocus)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        # compact(페이지)는 필요한 높이만 받고 남는 높이는 아래 목록에 준다
+        self.setSizePolicy(
+            QSizePolicy.Expanding,
+            QSizePolicy.Fixed if compact else QSizePolicy.Expanding,
+        )
 
     # ---- 값 ----
     def set_state(self, year, month, by_day, selected, today):
@@ -270,10 +274,14 @@ class MonthGrid(QWidget):
         self.update()
 
     def sizeHint(self) -> QSize:
-        return QSize(240, 210) if self._compact else QSize(620, 460)
+        return self.minimumSizeHint() if self._compact else QSize(620, 460)
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(190, 150) if self._compact else QSize(420, 300)
+        if not self._compact:
+            return QSize(420, 300)
+        # compact: 칸마다 날짜 숫자 + 그 아래 점 한 줄이 들어갈 높이 (모자라면 점이 숫자를 덮는다)
+        number = QFontMetrics(_font(self, 11)).height() + 2
+        return QSize(190, self._header_h() + 6 * (number + 3 + DOT_RADIUS * 2 + 5))
 
     # ---- 배치 ----
     def _header_h(self) -> int:
@@ -372,7 +380,9 @@ class MonthGrid(QWidget):
         gap = DOT_RADIUS * 2 + 3
         width = gap * len(shown) - 3 + (gap if len(entries) > MAX_DOTS else 0)
         x = rect.center().x() - width / 2 + DOT_RADIUS
-        y = min(rect.bottom() - DOT_RADIUS - 3, number.bottom() + DOT_RADIUS + 3)
+        y = (
+            number.bottom() + DOT_RADIUS + 2
+        )  # 숫자 바로 아래 (칸 높이는 minimumSizeHint 가 보장)
         painter.setPen(Qt.NoPen)
         for entry in shown:
             color = QColor(entry_color(t, entry, self._tag_color))
@@ -1546,8 +1556,8 @@ class CalendarPane(CalendarHost):
         layout.setSpacing(4)
         layout.addLayout(self.header_row())
         layout.addWidget(self.chips)
-        layout.addWidget(self.month, 3)
-        layout.addWidget(self.agenda, 2)
+        layout.addWidget(self.month, 0)  # 최소 높이만 - 남는 높이는 고른 날 목록
+        layout.addWidget(self.agenda, 1)
         self.apply_appearance()
 
     def apply_appearance(self):
