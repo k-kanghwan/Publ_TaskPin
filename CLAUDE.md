@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 프로젝트 상태
 
-- 현재 버전은 `version.py`의 `VERSION`(지금 0.1.38). 초기 구현 계획은 `.claude/plans/init-todo.md`, 요구사항 원본은 `PRD.md`이고, 기능 판단은 PRD를 따른다.
+- 현재 버전은 `version.py`의 `VERSION`(지금 0.1.39). 초기 구현 계획은 `.claude/plans/init-todo.md`, 요구사항 원본은 `PRD.md`이고, 기능 판단은 PRD를 따른다.
 - 앱 표시명은 **Task알림**(창 제목·exe 표시명). 폴더명·자동 실행 레지스트리 키·단일 인스턴스 ID·mutex 같은 내부 식별자는 ASCII **TaskPin**을 쓴다.
 - 앱 아이콘은 `ico/01_original_navy-coral/`의 `icon.svg`(트레이·창)와 `icon.ico`(exe/설치본)다. 트레이·창 아이콘은 설정 Application "앱 아이콘"(cfg `app_icon`: `dark`=01 navy-coral / `light`=`ico/03_light-indigo/icon.svg`, `TaskPin.APP_ICONS` → `TaskPinApp._apply_app_icon` → `TrayApp.set_icon`)으로 바로 바꾼다. exe·바로가기 아이콘은 빌드 때 박히므로 늘 01이다. 디버그 실행(`TASKPIN_DEBUG=1`)은 설정과 관계없이 트레이·창 아이콘을 `ico/02_graphite-lime/icon.svg`로 바꿔 설치본과 구별한다(`TaskPinApp.TRAY_ICON`, 빌드에는 넣지 않음). SVG를 고쳤을 때만 `python tools/make_ico.py`로 같은 폴더의 `icon.ico`를 다시 만든다. `img/image.png`는 참고 앱 화면이라 PRD의 FE 변경사항이 반영되지 않았다.
 - 스택: Python 3.11.4 이상, PySide6, SQLite(내장 `sqlite3`), Nuitka standalone + Inno Setup 설치본. 버전은 Semantic Versioning.
@@ -153,12 +153,15 @@ python tools/debug_seed.py                   # 앱을 띄우지 않고 .debug_ap
 
 ## 캘린더 (a 창 / b 고정 페이지 - 비교 중)
 
-- 사용자가 두 방향을 비교해 하나를 고르기로 했다(v0.1.38). 고르면 다른 쪽(창이면 `TodoPanel`의 캘린더 페이지·`CalendarPane`·`_calendar()` 가드, 페이지면 `calendar_window`·`WeekView`·단축키)을 지운다.
+- 사용자가 두 방향을 비교해 하나를 고르기로 했다(v0.1.38). v0.1.39의 개선(이어지는 스크롤·드롭다운)은 a 창에만 넣고 b는 그대로 두었다. 고르면 다른 쪽(창이면 `TodoPanel`의 캘린더 페이지·`CalendarPane`·`_calendar()` 가드, 페이지면 `calendar_window`·`WeekView`·단축키)을 지운다.
 - 데이터(`manager/calendar_data`): 할 일은 `todo_store.due_at`(미룬 시각 우선)의 날에, 날짜 없는 할 일·구분선은 빼고 하위도 날짜가 있으면 넣는다. Task는 시작 날에(`task_store.between`, 결과 완료/해제/지남/진행 중 `RUNNING`). 주는 일요일부터(`WEEK_START`), 월간은 늘 42일. 보관 항목은 칩 "보관"을 켰을 때만 `todo_store.load_archived()`로 읽는다.
 - 그리기는 "멍청한 뷰"(`ui/calendar_view`)이고 데이터는 `TaskPinApp._calendar_entries`(provider: 할 일은 `TodoPanel` 메모리 목록, Task·보관은 DB)로 받는다. `TaskPinApp._refresh_calendars`가 `TodoPanel.items_changed`(`_rebuild`마다)·Task 변경·날짜 변경·프로필/초기화·설정 가져오기·보이기 칩 변경 때 `singleShot(0)`으로 한 번만 다시 읽는다(창은 보일 때만, 페이지는 캘린더 페이지일 때만).
 - a 창(`CalendarWindow`): 좌패널 우클릭 "캘린더"·창 단축키 `calendar`(기본 Ctrl+D, "일반" 그룹, 트레이 메뉴에는 없음)로 여는 일반 창(항상 위 힌트 없음, 한 번에 하나 `TaskPinApp._calendar`). [월]/[주], 칸 줄 클릭 → `ClockWidget.show_todo`, 진행 중 Task → [수정] 창, 지난 Task → 목록에서 상세 펼침. 주간 보기는 Task 블록(겹치면 칸 나눔, `week_blocks`)·할 일 점·지금 시각 선, 빈 칸 더블클릭 → 그 시각으로 추가. 색은 `theme.current()`(투명도 제외), 닫을 때 자리·크기·목록 폭·보기를 cfg에.
 - b 페이지: `todo_pages.CALENDAR_ID = -2`, "미완료" 다음 고정 칩(달력 아이콘 `painted.calendar_pixmap`, 수 = 오늘 할 일 `today_open`, 칩 우클릭 "캘린더 페이지 표시"). 캘린더 페이지면 `_page_items()`가 []이고 목록·검색 줄·입력칸 대신 `CalendarPane`(점만 찍는 compact 월간 + 고른 날 목록, 주간 없음)을 `_middle`에 보인다(검색 줄은 떠날 때 다시). "넣을 자리 없음" 가드는 `_fixed()`(미완료·캘린더)이고 `_pending()`은 미완료 목록 자체에만. 목록 키는 `handle_nav_key` → `CalendarHost.handle_key`, Enter(`todo_edit`)는 그날 추가 입력칸, 할 일 열기는 더블클릭(한 번 클릭은 고르기만). 되돌리기는 캘린더 페이지를 떠나지 않는다(`_show_change`).
-- 공통: 체크는 `TodoPanel.set_done`, 추가는 `TodoPanel.add_dated`(토큰이 없으면 그날 09:00·주간 더블클릭 시각, 마지막으로 본 실제 페이지 `_last_real_page`의 최상위 맨 뒤, 지난 시각이면 `past_fired`로 팝업 없음) - 모두 되돌리기 한 걸음. 키는 ←→↑↓ 날·주, PgUp/PgDn 달(주간은 주), Home 오늘, Enter 입력칸, 칸 위 휠 달 넘김.
+- 공통: 체크는 `TodoPanel.set_done`, 추가는 `TodoPanel.add_dated`(토큰이 없으면 그날 09:00·주간 더블클릭 시각, 창은 "추가할 페이지", 페이지(b)는 마지막으로 본 실제 페이지 `_last_real_page`의 최상위 맨 뒤, 지난 시각이면 `past_fired`로 팝업 없음) - 모두 되돌리기 한 걸음. 키는 ←→↑↓ 날·주, PgUp/PgDn 달(주간은 주), Home 오늘, Enter 입력칸.
+- a 창 월간 보기는 주 줄을 끝없이 잇는다(`MonthGrid(continuous=True)`): 기준 주 `_origin` + 맨 윗줄 `_pos`(주, 소수), 6줄이 보이고 보이는 달은 가운데 줄의 달(`calendar_data.month_at`) - 제목이 이 달이고 다른 달은 흐리게, 1일 칸에 "N월". 휠 한 칸 = 한 주(`SCROLL_ANIM_MS` OutCubic, 이어 굴리면 목표가 쌓임), 터치패드는 바로 따라가고 `SNAP_DELAY_MS` 뒤 줄에 맞춤. ‹ ›·PgUp/PgDn은 도착할 달(`target_month`) 기준 앞·뒤 달 1일 줄로 미끄러지며 같은 날짜를 고르고, 날 이동 키는 `ensure_visible`, 휠만으로는 고른 날이 안 바뀐다. 읽기는 보일 수 있는 날(`span_days`) ± `LOAD_MARGIN_WEEKS` + 고른 날을 `CalendarHost._load`로 한 번 읽고 `moved` 때 범위를 벗어날 때만 다시 읽는다(칸 줄 말줄임은 `_elide` 캐시). b의 compact 그리드는 그달 첫 주에 고정, 휠은 달 넘김 그대로.
+- a 창 드롭다운(`calendar_view.PageDropdown` - 강조색을 옅게 채운 알약 + 강조색 테두리·꺾쇠, 누르면 앱 메뉴에 강조색 ✓, 포커스 없음): 제목 옆 페이지 필터("전체" + 실제 페이지, `calendar_data.in_pages` - 할 일만 거르고 Task는 그대로)는 프로필 DB `meta` `calendar_page`(`todo_pages.calendar_filter`/`set_calendar_filter`)에 기억하고, 다시 읽을 때마다 `TaskPinApp`이 `set_page_filter`로 맞춘다(지운 페이지면 "전체"로 저장). 목록 입력칸 위 "추가할 페이지"(`DayAgenda(page_picker=True)`)는 기본이 `TodoPanel.real_page_id()`, 창이 열려 있는 동안 고른 값을 지키고 필터로 페이지를 고르면 따라간다(`todo_add`에 페이지 id). 페이지 목록이 바뀌면 `TodoPanel.pages_changed`(`_sync_page_bar`마다) → `_refresh_calendars` → `CalendarWindow._sync_pages`.
+- 위젯 할 일 입력칸 왼쪽 캘린더 버튼(`TodoPanel.btn_calendar` = `painted.IconButton(calendar_pixmap)`, `input_row` = [버튼][입력칸], 입력칸 높이 정사각형): 누르면 `TodoPanel.calendar_requested` → `ClockWidget.calendar_requested` → 창. 미완료 페이지에서도 눌리고 캘린더 페이지(b)에서는 입력줄째 숨는다. 툴팁 단축키는 `ClockWidget.apply_shortcuts` → `set_calendar_shortcut`. 페이지 표시 "아래" 배치는 `input_row` 앞에 놓는다.
 
 ## 데이터 저장 / 경로
 
