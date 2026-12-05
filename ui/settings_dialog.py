@@ -194,7 +194,17 @@ SHORTCUT_GROUPS = [
             ),
         ],
     ),
-    ("일반", [("settings", "설정 열기", "이 설정창을 엽니다")]),
+    (
+        "일반",
+        [
+            (
+                "calendar",
+                "캘린더 열기",
+                "Task 기록과 날짜가 있는 할 일을 달력으로 보는 창을 엽니다",
+            ),
+            ("settings", "설정 열기", "이 설정창을 엽니다"),
+        ],
+    ),
 ]
 SHORTCUT_ROWS = [row for _group, rows in SHORTCUT_GROUPS for row in rows]
 

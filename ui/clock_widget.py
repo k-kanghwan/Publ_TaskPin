@@ -438,6 +438,7 @@ class ClockWidget(QWidget):
     task_edit_requested = Signal()  # [수정]
     task_clear_requested = Signal()  # [완료]
     settings_requested = Signal()
+    calendar_requested = Signal()  # 좌패널 우클릭 "캘린더" / 단축키 - TaskPinApp 이 캘린더 창을 띄운다
     quit_requested = Signal()
     visibility_changed = Signal(bool)
     reminder_due = Signal(str, str)  # item id, 본문
@@ -821,11 +822,15 @@ class ClockWidget(QWidget):
             page_id=todo_pages.last_page(),  # 프로필(DB)마다 따로 기억한다
             show_pending=lambda: widget_config.show_pending_page(self._cfg),
             remember_scroll=lambda: widget_config.remember_scroll(self._cfg),
+            show_calendar=lambda: widget_config.show_calendar_page(self._cfg),
+            calendar_filters=lambda: self._cfg.get("calendar_filters"),
         )
         self.todo_panel.export_requested.connect(self._export_todos)
         self.todo_panel.import_requested.connect(self._import_todos)
         self.todo_panel.page_changed.connect(self._save_todo_page)
         self.todo_panel.pending_visibility_changed.connect(self._save_show_pending)
+        self.todo_panel.calendar_visibility_changed.connect(self._save_show_calendar)
+        self.todo_panel.calendar_filters_changed.connect(self._save_calendar_filters)
 
         # 세로 모드에서 폭을 바꾸면 업무명 배지 말줄임을 다시 (자식을 다 만든 뒤에 건다)
         self._left_col.installEventFilter(self)
@@ -1293,6 +1298,7 @@ class ClockWidget(QWidget):
             "todo_page_jump": self.todo_panel.open_page_switcher,
             "todo_undo": self.todo_panel.undo,
             "todo_redo": self.todo_panel.redo,
+            "calendar": self.calendar_requested.emit,
             "settings": self.settings_requested.emit,
         }
         for action, keys in mapping.items():
@@ -1357,6 +1363,16 @@ class ClockWidget(QWidget):
     def _save_show_pending(self, visible: bool):
         """페이지 우클릭 "미완료 페이지 표시" (모든 프로필이 함께 쓰는 설정)"""
         self._cfg["show_pending_page"] = visible
+        widget_config.save_config(self._cfg)
+
+    def _save_show_calendar(self, visible: bool):
+        """페이지 우클릭 "캘린더 페이지 표시" (모든 프로필이 함께 쓰는 설정)"""
+        self._cfg["show_calendar_page"] = visible
+        widget_config.save_config(self._cfg)
+
+    def _save_calendar_filters(self, filters: dict):
+        """캘린더 페이지의 보이기 칩 (캘린더 창과 함께 쓰는 설정)"""
+        self._cfg["calendar_filters"] = filters
         widget_config.save_config(self._cfg)
 
     def _confirm_todo_delete(self, count: int) -> bool:
@@ -1512,6 +1528,7 @@ class ClockWidget(QWidget):
             sub.setIcon(menus.icon("profile"))
             self._profile_menu_filler(sub)
             menu.addMenu(sub)
+        menu.addAction(menus.icon("calendar"), "캘린더", self.calendar_requested.emit)
         menu.addAction(menus.icon("settings"), "설정", self.settings_requested.emit)
         menu.addAction(menus.icon("hide"), "위젯 숨기기", self.hide_widget)
         menu.addSeparator()

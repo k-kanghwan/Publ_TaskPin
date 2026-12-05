@@ -53,6 +53,7 @@ DEFAULT_SHORTCUTS = {
     "todo_page_last": "Ctrl+Shift+PgDown",  # 맨 뒤 페이지
     "todo_page_new": "Ctrl+T",  # 새 페이지 (브라우저 새 탭과 같음)
     "todo_page_jump": "F5",  # 페이지 바로가기 창 (이름으로 찾아 이동)
+    "calendar": "Ctrl+D",  # 캘린더 창 열기 (Date)
     "settings": "Ctrl+,",  # 설정 열기
 }
 
@@ -224,7 +225,16 @@ DEFAULT_CONFIG = {
     "task_history": DEFAULT_TASK_HISTORY,  # 업무 이력 수 (TASK_HISTORY_LIMITS 중 하나, 0 = 끔)
     # 가로 모드 상세 업무 카드 줄 수 (1 ~ TASK_DETAIL_LINES_MAX, 업무 이력과의 사이 선을 끌어 정함)
     "task_detail_lines": DEFAULT_TASK_DETAIL_LINES,
+    # 캘린더 (ui/calendar_window 창 / TODO 고정 페이지 "캘린더")
+    "calendar_geometry": None,  # 창 [x, y, 폭, 높이] / None 이면 주 모니터 가운데 기본 크기
+    "calendar_agenda_width": None,  # 창 오른쪽 "고른 날" 목록 폭(px)
+    "calendar_view": "month",  # 창 보기 (CALENDAR_VIEWS)
+    # 보이기 토글 {"task", "todo", "done", "archived"} - 창과 페이지가 함께 씀 (calendar_data.clean_filters)
+    "calendar_filters": None,
+    "show_calendar_page": True,  # 고정 페이지 "캘린더"를 보일지 (페이지 칩 우클릭 "캘린더 페이지 표시")
 }
+CALENDAR_VIEWS = ("month", "week")
+CALENDAR_MIN_SIZE = (640, 420)
 CUSTOM_TAG_PREFIX = "custom-"  # 사용자 태그 id (todos.tag 에 저장되는 값)
 CUSTOM_TAG_NAME_MAX = 20
 # 기본값은 없지만 저장될 수 있는 키 (설정 가져오기에서도 받는다)
@@ -323,6 +333,32 @@ def task_detail_lines(cfg: dict) -> int:
 def show_pending_page(cfg: dict) -> bool:
     """맨 앞 고정 페이지 "미완료"를 보일지 (False 로 저장했을 때만 숨긴다)"""
     return cfg.get("show_pending_page") is not False
+
+
+def show_calendar_page(cfg: dict) -> bool:
+    """고정 페이지 "캘린더"를 보일지 (False 로 저장했을 때만 숨긴다)"""
+    return cfg.get("show_calendar_page") is not False
+
+
+def calendar_view(cfg: dict) -> str:
+    value = cfg.get("calendar_view")
+    return value if value in CALENDAR_VIEWS else CALENDAR_VIEWS[0]
+
+
+def calendar_geometry(cfg: dict):
+    """캘린더 창 [x, y, 폭, 높이] (폭 / 높이는 최소 크기 이상). 없거나 깨졌으면 None"""
+    value = cfg.get("calendar_geometry")
+    if not (isinstance(value, list) and len(value) == 4):
+        return None
+    if not all(type(v) is int for v in value):
+        return None
+    x, y, w, h = value
+    return [x, y, max(w, CALENDAR_MIN_SIZE[0]), max(h, CALENDAR_MIN_SIZE[1])]
+
+
+def calendar_agenda_width(cfg: dict):
+    value = cfg.get("calendar_agenda_width")
+    return value if type(value) is int and value > 0 else None
 
 
 def remember_scroll(cfg: dict) -> bool:

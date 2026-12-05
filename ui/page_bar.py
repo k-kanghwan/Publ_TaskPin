@@ -577,7 +577,12 @@ class PageTabs(QWidget):
     def _paint_chips(self, painter: QPainter):
         t = theme.current()
         painter.setFont(self.font())
-        pinned = {page["id"] for page in self._pages if page.get("pinned")}
+        # 고정 페이지 id -> 아이콘 ("alarm" 미완료 / "calendar" 캘린더)
+        pinned = {
+            page["id"]: page.get("icon", "alarm")
+            for page in self._pages
+            if page.get("pinned")
+        }
         chips = zip(self._ids(), self._rects(), self._names(), self._count_texts())
         if self._drag_id is None:
             for idx, (page_id, rect, name, count) in enumerate(chips):
@@ -590,7 +595,7 @@ class PageTabs(QWidget):
                     count,
                     current,
                     idx == self._hover,
-                    pinned=page_id in pinned,
+                    pinned=pinned.get(page_id),
                 )
             return
         # 끄는 중: 나머지 칩은 놓일 자리를 비켜 서고, 끄는 칩은 커서를 따라 맨 위에 (배경을 칠해 덮는다)
@@ -604,13 +609,13 @@ class PageTabs(QWidget):
                 continue
             rect.moveLeft(lefts[page_id])
             self._paint_chip(
-                painter, t, rect, name, count, current, False, pinned=page_id in pinned
+                painter, t, rect, name, count, current, False, pinned=pinned.get(page_id)
             )
         if dragged is not None:
             self._paint_chip(painter, t, *dragged, True, QColor(t.bg))
 
     def _paint_chip(
-        self, painter, t, rect, name, count, current, hover, fill=None, pinned=False
+        self, painter, t, rect, name, count, current, hover, fill=None, pinned=None
     ):
         radius = self._chip_height() / 2
         if current:
@@ -623,10 +628,10 @@ class PageTabs(QWidget):
         painter.drawRoundedRect(rect, radius, radius)
         # 이름 + 할 일 수를 한 덩어리로 가운데에
         inner = rect.adjusted(CHIP_PAD_H + 0.5, 0, -(CHIP_PAD_H + 0.5), 0)
-        if pinned:  # 고정 페이지("미완료"): 이름 앞에 알람 시계 (지금 페이지면 강조색)
+        if pinned:  # 고정 페이지: 이름 앞에 알람 시계 / 달력 (지금 페이지면 강조색)
             size = self._pin_icon()
-            icon = painted.alarm_pixmap(
-                t.accent if current else text, size, self.devicePixelRatioF()
+            icon = painted.pin_pixmap(
+                pinned, t.accent if current else text, size, self.devicePixelRatioF()
             )
             top = rect.center().y() - size / 2
             painter.drawPixmap(QPointF(inner.left(), top), icon)
@@ -878,6 +883,7 @@ class PageBar(QWidget):
     page_moved = Signal(int, int)  # 칩을 끌어 놓음 - 페이지 id, 새 index
     delete_requested = Signal()
     pending_toggled = Signal(bool)  # 우클릭 "미완료 페이지 표시" - 보일지
+    calendar_toggled = Signal(bool)  # 우클릭 "캘린더 페이지 표시" - 보일지
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -998,8 +1004,13 @@ class PageBar(QWidget):
         # 맨 앞 고정 페이지 "미완료"를 보이거나 숨긴다 (숨겨도 할 일은 그대로 - 모아 보는 페이지일 뿐)
         act_pending = menu.addAction(menus.icon("clock"), "미완료 페이지 표시")
         act_pending.setCheckable(True)
-        act_pending.setChecked(pinned > 0)
+        act_pending.setChecked(todo_pages.PENDING_ID in ids)
         act_pending.toggled.connect(self.pending_toggled.emit)
+        # 고정 페이지 "캘린더" (날짜가 있는 할 일과 Task 기록을 달력으로)
+        act_calendar = menu.addAction(menus.icon("calendar"), "캘린더 페이지 표시")
+        act_calendar.setCheckable(True)
+        act_calendar.setChecked(todo_pages.CALENDAR_ID in ids)
+        act_calendar.toggled.connect(self.calendar_toggled.emit)
         menu.exec(event.globalPos())
 
     def _add_jump_menu(self, menu: QMenu):
