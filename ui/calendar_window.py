@@ -77,6 +77,7 @@ class CalendarWindow(CalendarHost):
         root.setContentsMargins(14, 12, 14, 12)
         root.setSpacing(8)
         header = self.header_row()
+        header.addStretch(1)
         header.addWidget(self.chips, 0)
         header.addSpacing(8)
         for button in self._view_buttons.values():

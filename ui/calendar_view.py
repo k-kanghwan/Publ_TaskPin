@@ -10,9 +10,20 @@
 """
 
 import calendar
+import math
 from datetime import date, datetime, timedelta
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import (
+    QEasingCurve,
+    QEvent,
+    QPointF,
+    QRectF,
+    QSize,
+    Qt,
+    QTimer,
+    QVariantAnimation,
+    Signal,
+)
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
     QFrame,
@@ -30,7 +41,7 @@ from PySide6.QtWidgets import (
 from manager import calendar_data as cal
 from manager import task_store
 from ui import menus, painted, theme
-from ui.smooth_scroll import SmoothScroll
+from ui.smooth_scroll import SCROLL_ANIM_MS, SmoothScroll
 from ui.task_history import RESULT_TEXT, time_range
 from ui.text_input import SnippetLineEdit
 from ui.theme import px
@@ -64,6 +75,9 @@ HOUR_PX = 40  # 주간 보기 한 시간 높이 (글자 배율을 곱함)
 TIME_COL = 40  # 주간 보기 왼쪽 시각 칸
 SLOT_MINUTES = 15  # 주간 보기 빈 칸 더블클릭 시각 단위 (Task 등록과 같음)
 TOOLTIP_MAX = 8  # compact 칸 툴팁에 보일 항목 수
+SNAP_DELAY_MS = 150  # 터치패드로 밀다 멈춘 뒤 가까운 주 줄로 맞추기까지
+ELIDE_CACHE_MAX = 4000  # 칸 줄 말줄임 캐시 (넘으면 비움)
+LOAD_MARGIN_WEEKS = 6  # 이어지는 월간 보기에서 보이는 주 앞뒤로 더 읽어 둘 주
 
 
 def _now() -> datetime:
@@ -236,25 +250,44 @@ class FilterChips(QWidget):
 # 월간 보기
 # ==================================================
 class MonthGrid(QWidget):
+    """월간 보기. 주 줄을 기준 주(_origin)부터 맨 윗줄까지의 주 수 _pos(소수)로 놓고 6줄 높이만큼 보여준다.
+
+    continuous(창): 휠 한 칸에 한 주씩 미끄러져 이전 달과 다음 달이 이어진다 (SCROLL_ANIM_MS, 이어 굴리면
+    목표가 쌓임, 멈추면 줄 경계). 터치패드는 바로 따라가고 멈추면 가까운 줄로. 보이는 달(shown_month)은
+    가운데 줄의 달이고, 그 달이 아닌 날은 흐리게, 매달 1일 칸에는 달 이름을 붙인다.
+    compact(페이지)는 늘 그달 첫 주에 맞춰 두고 휠은 step_requested(달 넘김)다."""
+
     day_clicked = Signal(object)  # date
     day_double_clicked = Signal(object)
     entry_clicked = Signal(object)  # Entry (full 만)
     entry_double_clicked = Signal(object)
-    step_requested = Signal(int)  # 휠: 앞(-1) / 뒤(+1) 달
+    step_requested = Signal(int)  # compact 휠: 앞(-1) / 뒤(+1) 달
+    moved = Signal()  # 보이는 자리가 바뀜 (continuous - 제목 / 읽어 둔 범위 확인)
 
-    def __init__(self, compact: bool, tag_color, parent=None):
+    def __init__(self, compact: bool, tag_color, continuous: bool = False, parent=None):
         super().__init__(parent)
         self._compact = compact
+        self._continuous = continuous and not compact
         self._tag_color = tag_color
         today = _today()
-        self._year, self._month = today.year, today.month
-        self._days = cal.month_days(self._year, self._month)
+        self._origin = today
+        self._pos = float(cal.week_index(today, date(today.year, today.month, 1)))
+        self._target = self._pos  # 미끄러질 곳 (멈춰 있으면 _pos 와 같음)
         self._by_day = {}
         self._selected = today
         self._today = today
         self._hover = None
         self._hits = []  # [(QRectF, Entry)] - 마지막으로 그린 줄
         self._wheel = 0
+        self._elided = {}  # (글자, 폭, 글꼴) -> 말줄임 결과 (미끄러지는 동안 같은 줄을 다시 재지 않게)
+        self._anim = QVariantAnimation(self)
+        self._anim.setDuration(SCROLL_ANIM_MS)
+        self._anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._anim.valueChanged.connect(self._set_pos)
+        self._snap = QTimer(self)  # 터치패드로 밀다 멈추면 가까운 줄로
+        self._snap.setSingleShot(True)
+        self._snap.setInterval(SNAP_DELAY_MS)
+        self._snap.timeout.connect(lambda: self._scroll_to(round(self._pos), True))
         self.setMouseTracking(True)
         self.setAttribute(Qt.WA_Hover, True)
         self.setFocusPolicy(Qt.NoFocus)
@@ -265,13 +298,67 @@ class MonthGrid(QWidget):
         )
 
     # ---- 값 ----
-    def set_state(self, year, month, by_day, selected, today):
-        self._year, self._month = year, month
-        self._days = cal.month_days(year, month)
+    def set_data(self, by_day: dict, selected: date, today: date):
         self._by_day = by_day
         self._selected = selected
         self._today = today
         self.update()
+
+    def continuous(self) -> bool:
+        return self._continuous
+
+    def shown_month(self) -> tuple:
+        """지금 보이는 달 (연, 월) - 가운데 줄의 달"""
+        return cal.month_at(self._origin, self._pos)
+
+    def target_month(self) -> tuple:
+        """미끄러지는 중이면 도착할 곳의 달 (‹ › 를 이어 누를 때 기준)"""
+        return cal.month_at(self._origin, self._target)
+
+    def span_days(self) -> tuple:
+        """지금 자리와 미끄러질 곳에서 보일 수 있는 첫날 / 끝날 (읽어 둘 범위)"""
+        top = math.floor(min(self._pos, self._target))
+        bottom = math.floor(max(self._pos, self._target)) + cal.VISIBLE_WEEKS
+        return cal.week_of(self._origin, top), cal.week_of(
+            self._origin, bottom
+        ) + timedelta(days=6)
+
+    def show_month(self, year: int, month: int, animate: bool = False):
+        """그 달 1일이 든 주를 맨 윗줄로 (continuous 면 미끄러지게)"""
+        self._scroll_to(cal.week_index(self._origin, date(year, month, 1)), animate)
+
+    def ensure_visible(self, day: date, animate: bool = True):
+        """day 가 든 줄이 6줄 안에 다 보이게 (이미 보이면 그대로)"""
+        row = cal.week_index(self._origin, day)
+        top = self._target
+        if row < top:
+            self._scroll_to(row, animate)
+        elif row > top + cal.VISIBLE_WEEKS - 1:
+            self._scroll_to(row - cal.VISIBLE_WEEKS + 1, animate)
+
+    def _scroll_to(self, value: float, animate: bool):
+        self._snap.stop()
+        self._target = float(value)
+        self._anim.stop()
+        if (
+            animate
+            and self._continuous
+            and self.isVisible()
+            and self._target != self._pos
+        ):
+            self._anim.setStartValue(self._pos)
+            self._anim.setEndValue(self._target)
+            self._anim.start()
+        else:
+            self._set_pos(self._target)
+
+    def _set_pos(self, value):
+        value = float(value)
+        if value == self._pos:
+            return
+        self._pos = value
+        self.update()
+        self.moved.emit()
 
     def sizeHint(self) -> QSize:
         return self.minimumSizeHint() if self._compact else QSize(620, 460)
@@ -287,22 +374,26 @@ class MonthGrid(QWidget):
     def _header_h(self) -> int:
         return QFontMetrics(_font(self, 11)).height() + 6
 
-    def _cell(self, index: int) -> QRectF:
-        top = self._header_h()
-        w = self.width() / 7
-        h = (self.height() - top) / 6
-        return QRectF((index % 7) * w, top + (index // 7) * h, w, h)
+    def _row_h(self) -> float:
+        return max(1.0, (self.height() - self._header_h()) / cal.VISIBLE_WEEKS)
+
+    def _row_top(self, index: int) -> float:
+        return self._header_h() + (index - self._pos) * self._row_h()
 
     def _day_at(self, pos):
         top = self._header_h()
         if pos.y() < top or self.width() <= 0:
             return None
-        col = min(6, int(pos.x() / (self.width() / 7)))
-        row = min(5, int((pos.y() - top) / ((self.height() - top) / 6)))
-        return self._days[row * 7 + col]
+        col = min(6, max(0, int(pos.x() / (self.width() / 7))))
+        index = math.floor(self._pos + (pos.y() - top) / self._row_h())
+        return cal.week_of(self._origin, index) + timedelta(days=col)
 
     def _entry_at(self, pos):
         return next((entry for rect, entry in self._hits if rect.contains(pos)), None)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._elided.clear()
 
     # ---- 그리기 ----
     def paintEvent(self, event):
@@ -312,6 +403,8 @@ class MonthGrid(QWidget):
         self._hits = []
         head = self._header_h()
         w = self.width() / 7
+        row_h = self._row_h()
+        shown = self.shown_month()
 
         painter.setFont(_font(self, 11))
         for i, name in enumerate(cal.header_names()):
@@ -319,20 +412,31 @@ class MonthGrid(QWidget):
             painter.setPen(QColor(t.text_warn if sunday else t.text_sub))
             painter.drawText(QRectF(i * w, 0, w, head), Qt.AlignCenter, name)
 
-        painter.setPen(QPen(t.overlay_color(GRID_LINE_ALPHA), 1))
-        h = (self.height() - head) / 6
-        for row in range(6):
-            y = round(head + row * h) + 0.5
+        # 줄은 머리줄 아래로 잘라 그린다 (미끄러지는 동안 윗줄이 머리줄을 덮지 않게)
+        painter.save()
+        painter.setClipRect(QRectF(0, head, self.width(), self.height() - head))
+        first = math.floor(self._pos)
+        line = QPen(t.overlay_color(GRID_LINE_ALPHA), 1)
+        for index in range(first, first + cal.VISIBLE_WEEKS + 1):
+            top = self._row_top(index)
+            if top >= self.height():
+                break
+            painter.setPen(line)
+            y = round(top) + 0.5
             painter.drawLine(QPointF(0, y), QPointF(self.width(), y))
+            week = cal.week_of(self._origin, index)
+            for col in range(7):
+                day = week + timedelta(days=col)
+                rect = QRectF(col * w, top, w, row_h)
+                self._paint_cell(painter, t, rect, day, (day.year, day.month) == shown)
         if not self._compact:
+            painter.setPen(line)
             for col in range(1, 7):
                 x = round(col * w) + 0.5
                 painter.drawLine(QPointF(x, head), QPointF(x, self.height()))
+        painter.restore()
 
-        for index, day in enumerate(self._days):
-            self._paint_cell(painter, t, self._cell(index), day)
-
-    def _paint_cell(self, painter, t, rect: QRectF, day: date):
+    def _paint_cell(self, painter, t, rect: QRectF, day: date, in_month: bool):
         inner = rect.adjusted(2, 2, -2, -2)
         if day == self._selected:
             painter.setPen(Qt.NoPen)
@@ -343,7 +447,6 @@ class MonthGrid(QWidget):
             painter.setBrush(t.overlay_color(HOVER_ALPHA))
             painter.drawRoundedRect(inner, 5, 5)
 
-        in_month = day.month == self._month
         number_font = _font(
             self, 12 if not self._compact else 11, bold=day == self._today
         )
@@ -353,19 +456,29 @@ class MonthGrid(QWidget):
             number = QRectF(rect.center().x() - size / 2, rect.top() + 3, size, size)
         else:
             number = QRectF(rect.left() + 4, rect.top() + 3, size, size)
+        sunday = day.weekday() == 6
         if day == self._today:
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(t.accent))
             painter.drawEllipse(number)
             color = QColor(t.on_accent)
         else:
-            sunday = day.weekday() == 6
             color = QColor(t.text_warn if sunday else t.text_main)
             if not in_month:
                 color.setAlpha(90)
         painter.setPen(color)
         painter.setFont(number_font)
         painter.drawText(number, Qt.AlignCenter, str(day.day))
+        if day.day == 1 and not self._compact:
+            # 달이 바뀌는 칸: 숫자 옆에 달 이름 (이어지는 스크롤에서 경계가 보이게)
+            label = QColor(t.accent if in_month else t.text_sub)
+            painter.setPen(label)
+            painter.setFont(_font(self, 11, bold=True))
+            painter.drawText(
+                QRectF(number.right() + 3, number.top(), rect.width(), number.height()),
+                Qt.AlignLeft | Qt.AlignVCenter,
+                f"{day.month}월",
+            )
 
         entries = self._by_day.get(day, [])
         if not entries:
@@ -420,6 +533,15 @@ class MonthGrid(QWidget):
                 f"+{len(entries) - len(shown)}",
             )
 
+    def _elide(self, font: QFont, text: str, width: float) -> str:
+        key = (text, round(width), font.key())
+        result = self._elided.get(key)
+        if result is None:
+            if len(self._elided) > ELIDE_CACHE_MAX:
+                self._elided.clear()
+            result = self._elided[key] = painted.elide_emoji_text(font, text, width)
+        return result
+
     def _paint_line(self, painter, t, line: QRectF, entry, in_month):
         color = entry_color(t, entry, self._tag_color)
         painter.setPen(Qt.NoPen)
@@ -443,7 +565,7 @@ class MonthGrid(QWidget):
         text = f"{entry.start:%H:%M} {_title(entry)}"
         area = line.adjusted(BAR_WIDTH + 4, 0, -2, 0)
         painted.draw_emoji_text(
-            painter, area, painted.elide_emoji_text(font, text, area.width()), font
+            painter, area, self._elide(font, text, area.width()), font
         )
 
     # ---- 마우스 ----
@@ -485,12 +607,28 @@ class MonthGrid(QWidget):
             self.day_double_clicked.emit(day)
 
     def wheelEvent(self, event):
-        self._wheel += event.angleDelta().y()
-        while abs(self._wheel) >= 120:
-            step = -1 if self._wheel > 0 else 1
-            self._wheel += 120 * step
-            self.step_requested.emit(step)
         event.accept()
+        if not self._continuous:
+            self._wheel += event.angleDelta().y()
+            while abs(self._wheel) >= 120:
+                step = -1 if self._wheel > 0 else 1
+                self._wheel += 120 * step
+                self.step_requested.emit(step)
+            return
+        pixel = event.pixelDelta().y()
+        if pixel:  # 터치패드: 바로 따라가고, 멈추면 가까운 줄로
+            self._anim.stop()
+            self._target = self._pos - pixel / self._row_h()
+            self._set_pos(self._target)
+            self._snap.start()
+            return
+        self._wheel += event.angleDelta().y()
+        steps = int(
+            self._wheel / 120
+        )  # 0 쪽으로 자름 - 고해상도 휠의 작은 값은 모았다가
+        if steps:
+            self._wheel -= steps * 120
+            self._scroll_to(round(self._target) - steps, True)
 
     def event(self, event):
         if event.type() == QEvent.ToolTip:
@@ -1368,6 +1506,10 @@ class CalendarHost(QWidget):
         self._today = _today()
         self._selected = self._today
         self._view = MONTH
+        self._page_filter = None  # 페이지 필터 (창만, None = 전체 - 할 일만 거름)
+        self._entries = []  # 읽어 둔 범위의 항목 (보이기 / 페이지 필터를 거친)
+        self._by_day = {}
+        self._loaded = None  # 읽어 둔 (첫날, 끝날)
         self.setFocusPolicy(Qt.StrongFocus)
 
         self.btn_prev = self._nav_button("‹", "이전 (PgUp)", lambda: self.step(-1))
@@ -1378,7 +1520,8 @@ class CalendarHost(QWidget):
         self.chips = FilterChips()
         self.chips.changed.connect(self._on_filters)
 
-        self.month = MonthGrid(compact, tag_color)
+        self.month = MonthGrid(compact, tag_color, continuous=not compact)
+        self.month.moved.connect(self._on_grid_moved)
         self.month.day_clicked.connect(self.select_day)
         self.month.day_double_clicked.connect(self._on_day_double)
         self.month.entry_clicked.connect(self._on_entry_clicked)
@@ -1407,13 +1550,14 @@ class CalendarHost(QWidget):
         return button
 
     def header_row(self) -> QHBoxLayout:
+        """[‹][›][오늘] 제목 - 제목은 늘리지 않는다 (뒤에 붙일 것과 끝 여백은 부르는 쪽이)"""
         row = QHBoxLayout()
         row.setSpacing(4)
         row.addWidget(self.btn_prev)
         row.addWidget(self.btn_next)
         row.addWidget(self.btn_today)
         row.addSpacing(6)
-        row.addWidget(self.title, 1)
+        row.addWidget(self.title)
         return row
 
     # ---- 값 ----
@@ -1432,60 +1576,100 @@ class CalendarHost(QWidget):
     def selected(self) -> date:
         return self._selected
 
-    def _days(self) -> list:
-        if self._view == WEEK:
-            return cal.week_days(self._selected)
-        return cal.month_days(self._selected.year, self._selected.month)
-
     def refresh(self):
         """provider 로 다시 읽어 그린다 (보이는 동안만 부른다)."""
         self._today = _today()
-        days = self._days()
-        entries = cal.visible(
-            self._provider(days, self._filters["archived"]), self._filters
-        )
-        by_day = cal.by_day(entries)
-        year, month = self._selected.year, self._selected.month
-        self.month.set_state(year, month, by_day, self._selected, self._today)
-        if self.week is not None and self._view == WEEK:
-            self.week.set_state(days, entries, self._selected, self._today)
+        if self._view == WEEK:
+            days = cal.week_days(self._selected)
+            self._load(days[0], days[-1])
+            self.week.set_state(days, self._entries, self._selected, self._today)
+        else:
+            self._load(*self._month_range())
+            self.month.set_data(self._by_day, self._selected, self._today)
         self.agenda.set_day(
             self._selected,
-            by_day.get(self._selected, []),
+            self._by_day.get(self._selected, []),
             self._today,
             self._target_name(),
         )
-        self.title.setText(self._title_text(days))
+        self._update_title()
 
-    def _title_text(self, days) -> str:
+    def _month_range(self) -> tuple:
+        """월간 보기에서 읽어 둘 범위: 보일 수 있는 날(지금 자리 / 미끄러질 곳) + 고른 날, 이어지는 보기는
+        앞뒤로 LOAD_MARGIN_WEEKS 를 더 (조금 굴릴 때마다 다시 읽지 않게)"""
+        first, last = self.month.span_days()
+        first, last = min(first, self._selected), max(last, self._selected)
+        if self.month.continuous():
+            margin = timedelta(weeks=LOAD_MARGIN_WEEKS)
+            first, last = first - margin, last + margin
+        return first, last
+
+    def _load(self, first: date, last: date):
+        days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
+        entries = cal.visible(
+            self._provider(days, self._filters["archived"]), self._filters
+        )
+        self._entries = cal.in_pages(entries, self._page_filter)
+        self._by_day = cal.by_day(self._entries)
+        self._loaded = (first, last)
+
+    def _on_grid_moved(self):
+        """월간 보기가 미끄러짐: 제목을 보이는 달로, 읽어 둔 범위를 벗어나면 다시 읽는다 (고른 날 목록은 그대로)."""
+        self._update_title()
+        if self._view != MONTH or self._loaded is None:
+            return
+        first, last = self.month.span_days()
+        if first < self._loaded[0] or last > self._loaded[1]:
+            self._load(*self._month_range())
+            self.month.set_data(self._by_day, self._selected, self._today)
+
+    def _update_title(self):
         if self._view == WEEK:
+            days = cal.week_days(self._selected)
             first, last = days[0], days[-1]
-            return f"{self._selected.year}년 {self._selected.month}월 · {first:%m/%d}–{last:%m/%d}"
-        return f"{self._selected.year}년 {self._selected.month}월"
+            text = f"{self._selected.year}년 {self._selected.month}월 · {first:%m/%d}–{last:%m/%d}"
+        else:
+            year, month = self.month.shown_month()
+            text = f"{year}년 {month}월"
+        self.title.setText(text)
 
     # ---- 고르기 / 넘기기 ----
     def select_day(self, day: date):
+        """그날을 고른다. 월간 보기에서 화면 밖이면 보이게 (이어지는 보기는 미끄러지게, 페이지는 그 달로)."""
         if day == self._selected:
             return
         self._selected = day
+        if self._view == MONTH:
+            if self.month.continuous():
+                self.month.ensure_visible(day)
+            elif (day.year, day.month) != self.month.shown_month():
+                self.month.show_month(day.year, day.month)
         self.refresh()
 
     def step(self, step: int):
-        """앞 / 뒤 달 (주간 보기는 주). 달을 넘기면 같은 날짜(없으면 그달 마지막 날)를 고른다."""
+        """앞 / 뒤 달 (주간 보기는 주). 달을 넘기면 그달의 같은 날짜(없으면 마지막 날)를 고른다.
+        이어지는 보기는 미끄러지는 중이면 도착할 달 기준 (이어 누르면 계속 넘어감)."""
         if self._view == WEEK:
             self.select_day(self._selected + timedelta(days=7 * step))
             return
-        year, month = cal.shift_month(self._selected.year, self._selected.month, step)
+        year, month = cal.shift_month(*self.month.target_month(), step)
         day = min(self._selected.day, calendar.monthrange(year, month)[1])
-        self.select_day(date(year, month, day))
+        self._selected = date(year, month, day)
+        self.month.show_month(year, month, animate=True)
+        self.refresh()
 
     def go_today(self):
-        self._selected = _today()
+        today = _today()
+        self._selected = today
+        if self._view == MONTH:
+            self.month.show_month(today.year, today.month, animate=True)
         self.refresh()
 
     def set_view(self, view: str):
         if view in VIEWS and view != self._view:
             self._view = view
+            if view == MONTH:  # 주간에서 고른 날의 달로
+                self.month.show_month(self._selected.year, self._selected.month)
             self.refresh()
 
     # ---- 클릭 ----
@@ -1554,7 +1738,9 @@ class CalendarPane(CalendarHost):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
-        layout.addLayout(self.header_row())
+        header = self.header_row()
+        header.addStretch(1)
+        layout.addLayout(header)
         layout.addWidget(self.chips)
         layout.addWidget(self.month, 0)  # 최소 높이만 - 남는 높이는 고른 날 목록
         layout.addWidget(self.agenda, 1)
