@@ -902,6 +902,7 @@ class TodoPanel(QWidget):
     calendar_visibility_changed = Signal(bool)
     calendar_filters_changed = Signal(dict)  # 캘린더 페이지의 보이기 칩 (위젯이 cfg 에 저장)
     items_changed = Signal()  # 목록을 다시 그림 (할 일이 바뀌었을 수 있다 - 캘린더 창이 다시 읽는다)
+    pages_changed = Signal()  # 페이지 목록 / 지금 페이지가 바뀜 (캘린더 창의 페이지 드롭다운)
     task_open_requested = Signal(object)  # 캘린더 페이지에서 진행 중 Task 를 누름 (calendar_data.Entry)
 
     def __init__(
@@ -1237,6 +1238,7 @@ class TodoPanel(QWidget):
 
     def _sync_page_bar(self):
         self.page_bar.set_pages(self._nav_pages(), self._page_id)
+        self.pages_changed.emit()  # 페이지 추가 / 이름 / 순서 / 삭제 / 넘기기가 모두 여기를 지난다
 
     def _page_of(self, item_id):
         item = self._find(item_id)
@@ -2075,19 +2077,25 @@ class TodoPanel(QWidget):
         """태그 키의 색 (캘린더 막대 / 점). 없으면 None"""
         return self._tag_color(key)
 
+    def real_page_id(self) -> int:
+        """캘린더에서 추가한 할 일이 기본으로 들어갈 페이지 (마지막으로 본 실제 페이지 - _real_page_id)"""
+        return self._real_page_id()
+
     def target_page_name(self) -> str:
         """캘린더에서 추가한 할 일이 들어갈 페이지 이름 (_real_page_id)"""
         page_id = self._real_page_id()
         return next((page["name"] for page in self._pages if page["id"] == page_id), "")
 
-    def add_dated(self, text: str, day, at=None):
+    def add_dated(self, text: str, day, at=None, page_id=None):
         """캘린더(창 / 페이지)에서 그날 할 일 추가: 리마인더 토큰이 없으면 day 의 at(기본 09:00) 토큰을 붙여
-        마지막으로 본 실제 페이지의 최상위 맨 뒤에 넣는다. 이미 지난 시각이면 알린 것으로 쳐서 팝업이 뜨지 않는다.
-        되돌리기 한 걸음이다. 넣은 할 일 id (본문이 비면 None)"""
+        page_id 페이지(창의 "추가할 페이지", 없거나 None 이면 마지막으로 본 실제 페이지)의 최상위 맨 뒤에 넣는다.
+        이미 지난 시각이면 알린 것으로 쳐서 팝업이 뜨지 않는다. 되돌리기 한 걸음이다. 넣은 할 일 id (본문이 비면 None)"""
         text = calendar_data.dated_text(text, day, at)
         if not todo_store.strip_reminder(text):
             return None
-        item = todo_store.new_item(text, self._real_page_id())
+        if page_id not in self._page_ids():
+            page_id = self._real_page_id()
+        item = todo_store.new_item(text, page_id)
         calendar_data.past_fired(item, datetime.now().astimezone())
         self._items.append(item)
         self._save_and_rebuild()

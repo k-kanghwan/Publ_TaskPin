@@ -1,7 +1,12 @@
 """캘린더 창 (a) - Task 기록과 날짜가 있는 할 일을 한 달 / 한 주로 모아 보는 일반 창
 
 - 좌패널 우클릭 "캘린더" / 창 단축키(기본 Ctrl+D)로 연다 (TaskPinApp.open_calendar, 한 번에 하나).
-- 머리줄 [‹][›][오늘] 제목 [월][주] + 보이기 칩(Task / 할 일 / 완료 / 보관), 본문은 [월간 | 주간] + 고른 날 목록.
+- 머리줄 [‹][›][오늘] 제목 [▾ 페이지 필터] ... 보이기 칩(Task / 할 일 / 완료 / 보관) [월][주],
+  본문은 [월간 | 주간] + 고른 날 목록. 월간 보기는 주 단위로 이어서 미끄러진다 (calendar_view.MonthGrid).
+- 페이지 필터(전체 / 페이지): 그 페이지의 할 일만 보인다 (Task 는 그대로). 프로필마다 기억한다 -
+  TaskPinApp 이 page_filter_changed 를 todo_pages.set_calendar_filter 로 저장하고 다시 읽을 때 set_page_filter 로 맞춘다.
+- 목록 입력칸 위 "추가할 페이지" 드롭다운: 기본은 위젯에서 마지막으로 본 실제 페이지(default_target), 창이 열려 있는 동안
+  고른 값을 지킨다. 필터에서 페이지를 고르면 추가할 페이지도 그 페이지로.
 - 할 일을 누르면 위젯이 그 할 일의 페이지로 가서 깜빡인다. 진행 중 Task 를 누르면 [수정] 창, 지난 Task 는 목록에서
   상세 업무를 펼친다. 목록 아래 입력칸 / 빈 날 더블클릭 / 주간 보기 빈 칸 더블클릭(그 시각)으로 그날 할 일을 추가한다.
 - 데이터는 읽지 않는다 - TaskPinApp 의 provider 로 받고, 바뀔 때마다 TaskPinApp 이 refresh 를 부른다.
@@ -9,7 +14,7 @@
 - 창 자리 / 크기 / 목록 폭 / 보기는 닫을 때 cfg 에 남긴다 (calendar_geometry / calendar_agenda_width / calendar_view).
 """
 
-from PySide6.QtCore import QRect, Qt
+from PySide6.QtCore import QRect, Qt, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -26,6 +31,7 @@ from ui.calendar_view import (
     MONTH,
     WEEK,
     CalendarHost,
+    PageDropdown,
     WeekView,
     calendar_boxes,
     calendar_style,
@@ -35,10 +41,26 @@ WINDOW_TITLE = "캘린더 - Task알림"
 DEFAULT_SIZE = (960, 640)
 DEFAULT_AGENDA_WIDTH = 300
 VIEW_LABELS = {MONTH: ("월", "월간 보기"), WEEK: ("주", "주간 보기 - Task 시간 블록")}
+ALL_PAGES = "전체"
 
 
 class CalendarWindow(CalendarHost):
-    def __init__(self, cfg: dict, provider, target_name, snippets_provider, tag_color):
+    page_filter_changed = Signal(
+        object
+    )  # 페이지 필터를 바꿈 - 페이지 id / None(전체) (TaskPinApp 이 저장)
+
+    def __init__(
+        self,
+        cfg: dict,
+        provider,
+        target_name,
+        snippets_provider,
+        tag_color,
+        pages_provider,
+        default_target,
+    ):
+        """pages_provider: () -> 실제 페이지 [{"id", "name"}] (TodoPanel.pages)
+        default_target: () -> 할 일을 넣을 기본 페이지 id (TodoPanel.real_page_id - 마지막으로 본 실제 페이지)"""
         super().__init__(
             provider,
             target_name,
@@ -48,6 +70,9 @@ class CalendarWindow(CalendarHost):
             flags=Qt.Window,
         )
         self._cfg = cfg
+        self._pages_provider = pages_provider
+        self._default_target = default_target
+        self._target_choice = None  # 사용자가 고른 추가할 페이지 (창이 열려 있는 동안)
         self.setObjectName("calendar")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setAttribute(Qt.WA_DeleteOnClose, True)
@@ -77,6 +102,12 @@ class CalendarWindow(CalendarHost):
         root.setContentsMargins(14, 12, 14, 12)
         root.setSpacing(8)
         header = self.header_row()
+        self.page_filter = PageDropdown(
+            "이 페이지의 할 일만 보기 (Task 는 그대로)", separate_first=True
+        )
+        self.page_filter.picked.connect(self._on_page_filter)
+        header.addSpacing(4)
+        header.addWidget(self.page_filter)
         header.addStretch(1)
         header.addWidget(self.chips, 0)
         header.addSpacing(8)
@@ -97,6 +128,7 @@ class CalendarWindow(CalendarHost):
         self.agenda.setMinimumWidth(220)
         root.addWidget(self.splitter, 1)
 
+        self.agenda.target.picked.connect(self._on_target_picked)
         self.set_filters(cfg.get("calendar_filters"))
         self.filters_changed.connect(self._save_filters)
         self._view = widget_config.calendar_view(cfg)
@@ -147,6 +179,45 @@ class CalendarWindow(CalendarHost):
     def _sync_view_widgets(self):
         self._view_buttons[self._view].setChecked(True)
         self.stack.setCurrentWidget(self.week if self._view == WEEK else self.month)
+
+    # ==================================================
+    # 페이지 필터 / 추가할 페이지
+    # ==================================================
+    def refresh(self):
+        self._sync_pages()
+        super().refresh()
+
+    def set_page_filter(self, page_id):
+        """TaskPinApp 이 지금 프로필에 기억한 값으로 맞춘다 (없는 페이지면 다음 refresh 에서 전체로)."""
+        self._page_filter = page_id
+
+    def _sync_pages(self):
+        """페이지 목록(추가 / 이름 / 순서 / 삭제 / 프로필)에 드롭다운 두 개를 맞춘다."""
+        pages = self._pages_provider()
+        ids = [page["id"] for page in pages]
+        options = [(page["id"], page["name"]) for page in pages]
+        if self._page_filter is not None and self._page_filter not in ids:
+            self._page_filter = None  # 필터로 고른 페이지가 지워짐 - 전체로 (저장도)
+            self.page_filter_changed.emit(None)
+        self.page_filter.set_options([(None, ALL_PAGES), *options], self._page_filter)
+        if self._target_choice not in ids:
+            self._target_choice = None
+        default = self._default_target()
+        self.agenda.target.set_options(
+            options, self._target_choice if self._target_choice is not None else default
+        )
+
+    def _on_page_filter(self, page_id):
+        self._page_filter = page_id
+        if (
+            page_id is not None
+        ):  # 추가한 할 일이 바로 보이게 추가할 페이지도 그 페이지로
+            self._target_choice = page_id
+        self.page_filter_changed.emit(page_id)
+        self.refresh()
+
+    def _on_target_picked(self, page_id):
+        self._target_choice = page_id
 
     def _on_slot_double(self, moment):
         """주간 보기 빈 칸 더블클릭: 그날 그 시각으로 할 일을 추가한다."""

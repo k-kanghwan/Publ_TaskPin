@@ -139,6 +139,7 @@ class TaskPinApp(TrayApp):
         panel = self.widget.todo_panel
         panel.set_calendar_provider(self._calendar_entries)
         panel.items_changed.connect(self._refresh_calendars)
+        panel.pages_changed.connect(self._refresh_calendars)
         panel.calendar_filters_changed.connect(self._refresh_calendars)
         panel.task_open_requested.connect(self._open_calendar_task)
         self.widget.quit_requested.connect(self.app_close)
@@ -400,14 +401,19 @@ class TaskPinApp(TrayApp):
                 panel.target_page_name,
                 lambda: snippets.from_config(self.widget_cfg),
                 panel.tag_color,
+                panel.pages,
+                panel.real_page_id,
             )
             window.todo_open.connect(self.widget.show_todo)
             window.todo_toggled.connect(panel.set_done)
             window.todo_add.connect(panel.add_dated)
             window.task_open.connect(self._open_calendar_task)
             window.filters_changed.connect(self._refresh_calendars)
+            # 페이지 필터는 페이지 id 라 프로필(DB)마다 기억한다
+            window.page_filter_changed.connect(todo_pages.set_calendar_filter)
             window.destroyed.connect(self._on_calendar_destroyed)
             self._calendar = window
+        self._calendar.set_page_filter(todo_pages.calendar_filter())
         self._calendar.show_front()
 
     def _on_calendar_destroyed(self):
@@ -439,6 +445,7 @@ class TaskPinApp(TrayApp):
         window = self._calendar
         if window is not None and window.isVisible():
             window.set_filters(self.widget_cfg.get("calendar_filters"))
+            window.set_page_filter(todo_pages.calendar_filter())  # 프로필을 바꿨으면 그 프로필 값
             window.refresh()
         self.widget.todo_panel.refresh_calendar()
 

@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta
 from PySide6.QtCore import (
     QEasingCurve,
     QEvent,
+    QPoint,
     QPointF,
     QRectF,
     QSize,
@@ -78,6 +79,9 @@ TOOLTIP_MAX = 8  # compact 칸 툴팁에 보일 항목 수
 SNAP_DELAY_MS = 150  # 터치패드로 밀다 멈춘 뒤 가까운 주 줄로 맞추기까지
 ELIDE_CACHE_MAX = 4000  # 칸 줄 말줄임 캐시 (넘으면 비움)
 LOAD_MARGIN_WEEKS = 6  # 이어지는 월간 보기에서 보이는 주 앞뒤로 더 읽어 둘 주
+DROPDOWN_MAX_W = 200  # 드롭다운 글자 최대 폭 (넘으면 말줄임, 글자 배율을 곱함)
+DROPDOWN_PAD = 12  # 드롭다운 알약 좌우 여백
+DROPDOWN_CHEVRON = 12  # 드롭다운 꺾쇠 칸
 
 
 def _now() -> datetime:
@@ -172,6 +176,7 @@ def calendar_style(t: theme.Theme) -> str:
     QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: none; }}
     QLabel#calTitle {{ color: {t.text_main}; font-size: {px(15, s)}px; font-weight: 600; }}
     QLabel#calDay {{ color: {t.text_main}; font-size: {px(12, s)}px; font-weight: 600; }}
+    QLabel#calHint {{ color: {t.text_sub}; font-size: {px(11, s)}px; }}
     QPushButton#chip {{
         background: transparent; border: 1px solid transparent;
         font-size: {px(11, s)}px; padding: 2px 8px;
@@ -1388,6 +1393,115 @@ class _Range:
         self.end_at = entry.end or entry.start
 
 
+class PageDropdown(QPushButton):
+    """모던한 드롭다운 (캘린더 창의 페이지 필터 / 추가할 페이지): 강조색을 옅게 채운 알약 + 강조색 테두리 + 꺾쇠 ⌄.
+    누르면 버튼 아래에 앱 메뉴(ui/menus.MenuStyle - 지금 값은 강조색 ✓)가 뜬다. 고르면 picked(값).
+    포커스는 받지 않는다 (창의 날 / 달 이동 키를 뺏지 않게)."""
+
+    picked = Signal(object)
+
+    def __init__(self, tip: str = "", separate_first: bool = False, parent=None):
+        """separate_first: 메뉴에서 첫 항목("전체") 뒤에 구분선"""
+        super().__init__(parent)
+        self._options = []  # [(값, 이름)]
+        self._value = None
+        self._separate_first = separate_first
+        self.setToolTip(tip)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_Hover, True)
+        self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+        self.clicked.connect(self._open_menu)
+
+    def set_options(self, options: list, value):
+        """options: [(값, 이름)]. value 가 없는 값이면 첫 항목"""
+        self._options = list(options)
+        values = [v for v, _ in self._options]
+        self._value = value if value in values else (values[0] if values else None)
+        self.updateGeometry()
+        self.update()
+
+    def value(self):
+        return self._value
+
+    def label(self) -> str:
+        return next((name for v, name in self._options if v == self._value), "")
+
+    def _text_font(self) -> QFont:
+        return _font(self, 12)
+
+    def sizeHint(self) -> QSize:
+        font = self._text_font()
+        height = QFontMetrics(font).height() + 10
+        limit = px(DROPDOWN_MAX_W, theme.current().todo_scale)
+        text = min(painted.emoji_text_width(font, self.label()), limit)
+        return QSize(round(text + DROPDOWN_PAD * 2 + DROPDOWN_CHEVRON + 4), height)
+
+    def minimumSizeHint(self) -> QSize:
+        hint = self.sizeHint()
+        return QSize(min(hint.width(), hint.height() * 3), hint.height())
+
+    def paintEvent(self, event):
+        t = theme.current()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        radius = rect.height() / 2
+        active = self.isDown() or self.underMouse()
+        fill = 70 if self.isDown() else (52 if active else 30)
+        painter.setPen(QPen(_alpha(t.accent, 230 if active else 150), 1))
+        painter.setBrush(_alpha(t.accent, fill))
+        painter.drawRoundedRect(rect, radius, radius)
+
+        font = self._text_font()
+        area = rect.adjusted(DROPDOWN_PAD, 0, -(DROPDOWN_PAD + DROPDOWN_CHEVRON), 0)
+        painter.setPen(QColor(t.text_main))
+        painted.draw_emoji_text(
+            painter,
+            area,
+            painted.elide_emoji_text(font, self.label(), area.width()),
+            font,
+        )
+        # 꺾쇠 ⌄ (강조색)
+        cx = rect.right() - DROPDOWN_PAD - DROPDOWN_CHEVRON / 2 + 2
+        cy = rect.center().y()
+        pen = QPen(QColor(t.accent), 1.6)
+        pen.setCapStyle(Qt.RoundCap)
+        pen.setJoinStyle(Qt.RoundJoin)
+        painter.setPen(pen)
+        painter.drawPolyline(
+            [
+                QPointF(cx - 3.5, cy - 1.5),
+                QPointF(cx, cy + 2),
+                QPointF(cx + 3.5, cy - 1.5),
+            ]
+        )
+
+    def _open_menu(self):
+        menu = QMenu(self)
+        for index, (value, name) in enumerate(self._options):
+            act = menu.addAction(
+                name.replace("&", "&&")
+            )  # & 는 메뉴 단축 글자 표시가 되므로
+            act.setCheckable(True)
+            act.setChecked(value == self._value)
+            act.triggered.connect(lambda _=False, v=value: self._pick(v))
+            if index == 0 and self._separate_first and len(self._options) > 1:
+                menu.addSeparator()
+        menu.setMinimumWidth(self.width())
+        menu.exec(self.mapToGlobal(QPoint(0, self.height() + 4)))
+        self.setDown(False)
+        self.update()
+
+    def _pick(self, value):
+        if value == self._value:
+            return
+        self._value = value
+        self.updateGeometry()
+        self.update()
+        self.picked.emit(value)
+
+
 class DayAgenda(QWidget):
     """고른 날 목록 + 그날 할 일 추가 (창의 오른쪽 패널 / 페이지의 아래 목록)"""
 
@@ -1397,7 +1511,15 @@ class DayAgenda(QWidget):
     task_open = Signal(object)  # 진행 중 Task 의 Entry
     escaped = Signal()  # 입력칸에서 빈 채로 Esc
 
-    def __init__(self, snippets_provider, tag_color, open_on_double: bool, parent=None):
+    def __init__(
+        self,
+        snippets_provider,
+        tag_color,
+        open_on_double: bool,
+        page_picker: bool = False,
+        parent=None,
+    ):
+        """page_picker: 입력칸 위에 "추가할 페이지" 드롭다운 (창). 없으면 placeholder 에 "→ 페이지" (페이지)"""
         super().__init__(parent)
         self.tag_color = tag_color
         self.open_on_double = (
@@ -1421,6 +1543,17 @@ class DayAgenda(QWidget):
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._smooth = SmoothScroll(self.scroll)
         layout.addWidget(self.scroll, 1)
+        self.target = None  # 추가할 페이지 드롭다운 (page_picker)
+        if page_picker:
+            row = QHBoxLayout()
+            row.setSpacing(6)
+            hint = QLabel("추가할 페이지")
+            hint.setObjectName("calHint")
+            row.addWidget(hint)
+            self.target = PageDropdown("새 할 일을 넣을 페이지")
+            row.addWidget(self.target)
+            row.addStretch(1)
+            layout.addLayout(row)
         self.input = _AddEdit(snippets_provider)
         self.input.returnPressed.connect(self._on_return)
         self.input.escaped.connect(self.escaped)
@@ -1446,7 +1579,8 @@ class DayAgenda(QWidget):
 
     def _update_placeholder(self):
         when = f"{self._day:%m/%d}" + (f" {self._at}" if self._at else "")
-        target = f" → {self._target}" if self._target else ""
+        # 드롭다운이 있으면 넣을 페이지는 거기서 보인다
+        target = f" → {self._target}" if self._target and self.target is None else ""
         self.input.setPlaceholderText(f"+ {when}에 할 일 추가{target}")
 
     def focus_input(self):
@@ -1481,7 +1615,9 @@ class CalendarHost(QWidget):
 
     todo_toggled = Signal(str, bool)
     todo_open = Signal(str)
-    todo_add = Signal(str, object, object)  # 글자, 날짜, 시각("HH:MM" / None)
+    todo_add = Signal(
+        str, object, object, object
+    )  # 글자, 날짜, 시각("HH:MM" / None), 페이지 id / None
     task_open = Signal(object)  # 진행 중 Task Entry
     filters_changed = Signal(dict)
 
@@ -1529,13 +1665,18 @@ class CalendarHost(QWidget):
         self.month.step_requested.connect(self.step)
         self.week = None  # 창만 (CalendarWindow)
 
-        self.agenda = DayAgenda(snippets_provider, tag_color, open_on_double=compact)
+        self.agenda = DayAgenda(
+            snippets_provider,
+            tag_color,
+            open_on_double=compact,
+            page_picker=not compact,
+        )
         self.agenda.todo_toggled.connect(self.todo_toggled)
         self.agenda.todo_open.connect(self.todo_open)
         self.agenda.task_open.connect(self.task_open)
         self.agenda.todo_add.connect(
             lambda text: self.todo_add.emit(
-                text, self._selected, self.agenda.add_time()
+                text, self._selected, self.agenda.add_time(), self._add_target()
             )
         )
         self.agenda.escaped.connect(lambda: self.setFocus(Qt.OtherFocusReason))
@@ -1559,6 +1700,10 @@ class CalendarHost(QWidget):
         row.addSpacing(6)
         row.addWidget(self.title)
         return row
+
+    def _add_target(self):
+        """할 일을 넣을 페이지 id (None 이면 TodoPanel 이 마지막으로 본 실제 페이지)"""
+        return self.agenda.target.value() if self.agenda.target is not None else None
 
     # ---- 값 ----
     def set_filters(self, filters: dict):
