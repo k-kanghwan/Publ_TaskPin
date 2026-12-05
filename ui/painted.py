@@ -12,6 +12,7 @@ Qt 스타일시트의 border-radius 는 안티앨리어싱 없이 그려져 둥�
 - enter_pixmap : 할 일 입력칸 오른쪽의 Enter(↵) 아이콘
 - calendar_pixmap : 고정 페이지 "캘린더" 칩 / 바로가기 아이콘
 - Chip : 알약 모양 체크 칩 (검색 줄 보기 칩 / 캘린더 보이기 칩)
+- IconButton : 아이콘만 있는 작은 버튼 (할 일 입력칸 왼쪽 캘린더)
 - draw_emoji_text / emoji_text_width / elide_emoji_text : 이모지만 키워 그리는 한 줄 글자 (작은 컬러 이모지는 깨짐)
 """
 
@@ -202,6 +203,43 @@ class Chip(QPushButton):
         painter.setPen(QColor(text_color))
         painter.setFont(self.font())
         painter.drawText(self.rect(), Qt.AlignCenter, self.text())
+
+
+class IconButton(QPushButton):
+    """아이콘만 있는 작은 버튼 (위젯 할 일 입력칸 왼쪽의 캘린더). icon_fn(색, 크기, 배율) -> QPixmap 을 그릴 때마다
+    불러 테마 색을 따른다. 평소 흐린 글자색, 마우스를 올리면 둥근 덧칠 배경 + 강조색 아이콘. 포커스는 받지 않는다."""
+
+    def __init__(self, icon_fn, icon_size: int = 14, parent=None):
+        super().__init__(parent)
+        self._icon_fn = icon_fn
+        self._icon_size = icon_size
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_Hover, True)
+
+    def set_icon_size(self, size: int):
+        if size != self._icon_size:
+            self._icon_size = size
+            self.update()
+
+    def paintEvent(self, event):
+        t = theme.current()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        active = self.isEnabled() and (self.isDown() or self.underMouse())
+        if active:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(t.overlay_color(46 if self.isDown() else 26))
+            painter.drawRoundedRect(QRectF(self.rect()), 6, 6)
+        if not self.isEnabled():
+            painter.setOpacity(0.5)
+        size = self._icon_size
+        icon = self._icon_fn(
+            t.accent if active else t.text_sub, size, self.devicePixelRatioF()
+        )
+        painter.drawPixmap(
+            QPointF((self.width() - size) / 2, (self.height() - size) / 2), icon
+        )
 
 
 # ==================================================

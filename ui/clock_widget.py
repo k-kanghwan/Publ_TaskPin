@@ -831,6 +831,7 @@ class ClockWidget(QWidget):
         self.todo_panel.pending_visibility_changed.connect(self._save_show_pending)
         self.todo_panel.calendar_visibility_changed.connect(self._save_show_calendar)
         self.todo_panel.calendar_filters_changed.connect(self._save_calendar_filters)
+        self.todo_panel.calendar_requested.connect(self.calendar_requested)  # 입력칸 왼쪽 버튼
 
         # 세로 모드에서 폭을 바꾸면 업무명 배지 말줄임을 다시 (자식을 다 만든 뒤에 건다)
         self._left_col.installEventFilter(self)
@@ -1280,6 +1281,7 @@ class ClockWidget(QWidget):
         # 목록 키(위 / 아래 / 접기 / 펼치기)는 창 단축키로 걸지 않는다 - 입력칸의 화살표를 가로채지 않게
         # 목록에 포커스가 있을 때(또는 포커스 위젯이 없을 때)만 TodoPanel 이 받는다
         self.todo_panel.set_nav_keys(mapping)
+        self.todo_panel.set_calendar_shortcut(mapping.get("calendar", ""))
 
         handlers = {
             "task_register": self._on_task_button,

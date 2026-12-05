@@ -1,6 +1,6 @@
 """위젯 안의 TODO 리스트
 
-- 목록 아래 입력창에서 Enter 로 바로 추가 (별도 창 없음)
+- 목록 아래 입력창에서 Enter 로 바로 추가 (별도 창 없음). 입력칸 왼쪽 캘린더 버튼은 캘린더 창을 연다 (calendar_requested)
 - 입력 중 `(@` 를 치면 리마인더 피커가 떠서 `(@YYYY-MM-DD HH:mm)` 토큰을 넣는다
 - 입력 중 `:idea:` 같은 스니펫 트리거를 치면 설정한 문구(💡)로 바뀐다 (설정창 Snippets 탭)
 - 체크하면 목록 아래로 (취소선은 Appearance 설정), 우클릭 메뉴 "완료 항목 정리"(선택 항목 / 이 페이지 /
@@ -231,6 +231,7 @@ WARM_DELAY_MS = 1500
 WARM_BATCH = 8  # 한 번에 만들 행 수 (UI 가 멈춰 보이지 않을 만큼)
 WARM_STEP_MS = 15
 ENTER_ICON_PX = 14  # 입력칸 오른쪽 Enter(↵) 아이콘 (QLineEdit 의 아이콘 칸 16px 안)
+CALENDAR_ICON_PX = 15  # 입력칸 왼쪽 캘린더 버튼 아이콘
 HISTORY_TEXT_PX = 180  # 우클릭 "삭제 이력" 항목의 본문 폭 (넘치면 말줄임)
 CLEAR_ALL_PAGES_SHOWN = 4  # "모든 페이지" 정리 확인 창에 페이지별 개수를 보여줄 페이지 수
 
@@ -903,6 +904,7 @@ class TodoPanel(QWidget):
     calendar_filters_changed = Signal(dict)  # 캘린더 페이지의 보이기 칩 (위젯이 cfg 에 저장)
     items_changed = Signal()  # 목록을 다시 그림 (할 일이 바뀌었을 수 있다 - 캘린더 창이 다시 읽는다)
     pages_changed = Signal()  # 페이지 목록 / 지금 페이지가 바뀜 (캘린더 창의 페이지 드롭다운)
+    calendar_requested = Signal()  # 입력칸 왼쪽 캘린더 버튼 - 위젯이 캘린더 창을 띄운다
     task_open_requested = Signal(object)  # 캘린더 페이지에서 진행 중 Task 를 누름 (calendar_data.Entry)
 
     def __init__(
@@ -1096,7 +1098,18 @@ class TodoPanel(QWidget):
         self.enter_action.triggered.connect(self._on_input_return)
         self.input.addAction(self.enter_action, QLineEdit.TrailingPosition)
         self.input.textChanged.connect(self._update_enter_action)
-        root.addWidget(self.input)
+        # [캘린더 버튼][입력칸] - 버튼은 입력칸이 꺼져도(미완료 페이지) 누를 수 있다.
+        # 캘린더 페이지에서는 줄째 숨긴다 (_apply_page_mode)
+        self.btn_calendar = painted.IconButton(painted.calendar_pixmap)
+        self.btn_calendar.clicked.connect(self.calendar_requested)
+        self.set_calendar_shortcut("")
+        self.input_row = QWidget()
+        row = QHBoxLayout(self.input_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+        row.addWidget(self.btn_calendar)
+        row.addWidget(self.input, 1)
+        root.addWidget(self.input_row)
 
         # 되돌리기 / 다시 실행: 마지막 저장 상태(_baseline)와 비교해 저장할 때마다 한 걸음씩 쌓는다
         self._history = todo_undo.History()
@@ -1144,6 +1157,10 @@ class TodoPanel(QWidget):
         self.refresh_rows()
         self.container.update()  # 가이드 선 / 행 구분선 / 선택 테두리 색
         self._paint_enter_icon(t)
+        # 캘린더 버튼은 입력칸 높이의 정사각형 (글자 배율을 따름)
+        side = self.input.sizeHint().height()
+        self.btn_calendar.setFixedSize(side, side)
+        self.btn_calendar.set_icon_size(px(CALENDAR_ICON_PX, t.todo_scale))
         self.page_bar.apply_appearance()
         self.page_bar.set_counts(self._open_counts())  # 할 일 수 설정(하위 포함 / 최상위만)
         self._place_page_bar(t.page_bar)
@@ -1159,7 +1176,7 @@ class TodoPanel(QWidget):
         if position == "top":
             self._root.insertWidget(0, self.page_bar)  # 검색 줄보다 위
         elif position == "bottom":
-            self._root.insertWidget(self._root.indexOf(self.input), self.page_bar)
+            self._root.insertWidget(self._root.indexOf(self.input_row), self.page_bar)
         elif position == "left":
             self._middle.insertWidget(0, self.page_bar)
         else:
@@ -2077,6 +2094,11 @@ class TodoPanel(QWidget):
         """태그 키의 색 (캘린더 막대 / 점). 없으면 None"""
         return self._tag_color(key)
 
+    def set_calendar_shortcut(self, keys: str):
+        """캘린더 버튼 툴팁에 설정 단축키(PortableText, "" 이면 없음)를 붙인다 (ClockWidget.apply_shortcuts)."""
+        text = QKeySequence(keys, QKeySequence.PortableText).toString(QKeySequence.NativeText)
+        self.btn_calendar.setToolTip(f"캘린더 열기 ({text})" if text else "캘린더 열기")
+
     def real_page_id(self) -> int:
         """캘린더에서 추가한 할 일이 기본으로 들어갈 페이지 (마지막으로 본 실제 페이지 - _real_page_id)"""
         return self._real_page_id()
@@ -2204,7 +2226,7 @@ class TodoPanel(QWidget):
                 self.filter_bar.hide()
             focused = self.isAncestorOf(QApplication.focusWidget())
             self.scroll.hide()
-            self.input.hide()
+            self.input_row.hide()
             pane.show()
             if focused:
                 pane.setFocus(Qt.OtherFocusReason)
@@ -2215,7 +2237,7 @@ class TodoPanel(QWidget):
                 self.container.setFocus(Qt.OtherFocusReason)
             self._calendar_pane.hide()
             self.scroll.show()
-            self.input.show()
+            self.input_row.show()
             if getattr(self, "_search_was_open", False):
                 self._search_was_open = False
                 self.filter_bar.show()
