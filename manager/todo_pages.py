@@ -27,6 +27,7 @@ CALENDAR_ID = -2
 CALENDAR_NAME = "캘린더"
 CALENDAR_TIP = "날짜가 있는 할 일과 Task 기록을 달력으로"
 LAST_PAGE_KEY = "todo_page"  # db meta: 마지막으로 본 페이지 id (미완료 페이지 포함)
+CALENDAR_FILTER_KEY = "calendar_page"  # db meta: 캘린더 창의 페이지 필터 (없으면 전체)
 _NUMBERED_RE = re.compile(rf"{NAME_PREFIX} (\d+)")
 
 
@@ -59,6 +60,20 @@ def last_page():
 
 def set_last_page(page_id: int) -> None:
     db.set_meta(LAST_PAGE_KEY, str(page_id))
+
+
+def calendar_filter():
+    """이 DB(프로필)에서 캘린더 창의 페이지 필터 페이지 id. 전체 / 없음 / 깨졌으면 None"""
+    value = db.get_meta(CALENDAR_FILTER_KEY)
+    try:
+        return int(value) if value else None
+    except ValueError:
+        return None
+
+
+def set_calendar_filter(page_id) -> None:
+    """캘린더 창의 페이지 필터를 기억한다 (None = 전체). 페이지 id 는 DB 마다 다르므로 프로필 DB 에 둔다"""
+    db.set_meta(CALENDAR_FILTER_KEY, None if page_id is None else str(page_id))
 
 
 def pending_page() -> dict:

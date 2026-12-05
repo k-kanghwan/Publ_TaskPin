@@ -116,3 +116,13 @@ def test_fixed_pages():
     assert todo_pages.is_fixed(todo_pages.CALENDAR_ID)
     assert not todo_pages.is_fixed(1)
     assert not todo_pages.is_fixed(None)
+
+
+def test_calendar_filter_meta(temp_db):
+    assert todo_pages.calendar_filter() is None
+    todo_pages.set_calendar_filter(3)
+    assert todo_pages.calendar_filter() == 3
+    todo_pages.set_calendar_filter(None)
+    assert todo_pages.calendar_filter() is None
+    db.set_meta(todo_pages.CALENDAR_FILTER_KEY, "깨짐")
+    assert todo_pages.calendar_filter() is None

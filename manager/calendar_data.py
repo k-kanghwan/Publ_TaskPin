@@ -4,8 +4,11 @@
   날짜가 없는 할 일과 구분선은 넣지 않는다. 하위 항목도 날짜가 있으면 넣는다.
 - Task 는 시작 시각의 날짜에 놓는다 (task_store.between - 결과 완료 / 해제 / 지남 / 진행 중).
 - 주는 WEEK_START(일요일)부터, 월간 보기는 늘 6주(42일)다.
+- 창의 월간 보기는 주 줄을 끝없이 잇는다 (이전 달과 지금 달이 이어짐): 기준 주(origin)부터 맨 윗줄까지의 주 수
+  pos(소수)로 자리를 나타내고, 보이는 달은 가운데 줄의 달이다 (week_index / week_of / month_at).
 """
 
+import math
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
@@ -14,6 +17,7 @@ from manager import task_store, todo_store
 WEEK_START = 6  # date.weekday() 기준 주의 첫날 (월 0 ... 일 6) - 한국 달력처럼 일요일
 WEEKDAY_NAMES = "월화수목금토일"  # date.weekday() 순
 MONTH_DAYS = 42  # 월간 보기 6주
+VISIBLE_WEEKS = 6  # 월간 보기에 한 번에 보이는 주 줄
 
 TODO = "todo"
 TASK = "task"
@@ -66,6 +70,24 @@ def week_days(day: date) -> list:
     """day 가 든 주 7일"""
     start = week_start(day)
     return [start + timedelta(days=i) for i in range(7)]
+
+
+def week_index(origin: date, day: date) -> int:
+    """origin 이 든 주부터 day 가 든 주까지 몇 주인지 (앞이면 음수) - 이어지는 월간 보기의 줄 번호"""
+    return (week_start(day) - week_start(origin)).days // 7
+
+
+def week_of(origin: date, index: int) -> date:
+    """origin 이 든 주에서 index 주 뒤 주의 첫날"""
+    return week_start(origin) + timedelta(weeks=index)
+
+
+def month_at(origin: date, pos: float) -> tuple:
+    """맨 윗줄이 pos(주, 소수)일 때 보이는 달 (연, 월): 가운데 줄의 주 가운데 날(첫날 + 3일)이 든 달.
+    pos 를 어느 달 1일이 든 주에 맞추면 늘 그 달이다 (그 주부터 세 번째 주는 모두 그 달 안)."""
+    row = math.floor(pos + VISIBLE_WEEKS / 2 - 0.5)
+    middle = week_of(origin, row) + timedelta(days=3)
+    return middle.year, middle.month
 
 
 def range_of(days: list) -> tuple:
@@ -170,6 +192,13 @@ def visible(entries: list, filters: dict) -> list:
             continue
         result.append(entry)
     return result
+
+
+def in_pages(entries: list, page_id) -> list:
+    """페이지 필터: page_id 페이지의 할 일만 남긴다 (Task 는 페이지가 없어 늘 남김). None 이면 그대로"""
+    if page_id is None:
+        return list(entries)
+    return [e for e in entries if e.kind == TASK or e.page_id == page_id]
 
 
 def in_days(entries: list, days: list) -> list:

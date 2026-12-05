@@ -198,3 +198,45 @@ def test_past_fired():
     assert past["fired"] == "2026-12-04 09:00"
     assert future["fired"] is None
     assert not todo_store.is_due(past, now)
+
+
+# ==================================================
+# 이어지는 월간 보기 / 페이지 필터
+# ==================================================
+def test_week_index_and_week_of():
+    origin = date(2026, 12, 5)  # 토요일 - 그 주 첫날은 11/29
+    assert cal.week_index(origin, date(2026, 11, 29)) == 0
+    assert cal.week_index(origin, date(2026, 12, 6)) == 1  # 다음 일요일
+    assert cal.week_index(origin, date(2026, 11, 28)) == -1
+    assert cal.week_of(origin, 0) == date(2026, 11, 29)
+    assert cal.week_of(origin, -5) == date(2026, 10, 25)
+
+
+def test_month_at_middle_row_and_aligned_months():
+    origin = date(2026, 12, 5)
+    # 어느 달이든 1일이 든 주에 맞추면 그 달 (1일이 토요일인 달 / 연도 넘김 포함)
+    for year, month in [(2026, 12), (2027, 1), (2026, 8), (2025, 11), (2027, 5)]:
+        pos = cal.week_index(origin, date(year, month, 1))
+        assert cal.month_at(origin, pos) == (year, month)
+        assert cal.month_at(origin, pos + 0.4) == (year, month)
+    # 반쯤 넘기면 가운데 줄이 다음 달로
+    dec = cal.week_index(origin, date(2026, 12, 1))
+    assert cal.month_at(origin, dec + 3) == (2027, 1)
+
+
+def test_in_pages_keeps_tasks():
+    now = dt("2026-12-05 12:00")
+    entries = cal.todo_entries(
+        [todo("a (@2026-12-05)", page_id=1), todo("b (@2026-12-05)", page_id=2)],
+        {},
+        now,
+    )
+    entries += cal.todo_entries(
+        [todo("c (@2026-12-05)", page_id=2, done=True)], {}, now, archived=True
+    )
+    entries += cal.task_entries(
+        [history(1, "2026-12-05 09:00", "2026-12-05 10:00", task_store.COMPLETED)]
+    )
+    assert [e.title for e in cal.in_pages(entries, None)] == ["a", "b", "c", "t"]
+    assert [e.title for e in cal.in_pages(entries, 2)] == ["b", "c", "t"]
+    assert [e.title for e in cal.in_pages(entries, 99)] == ["t"]
