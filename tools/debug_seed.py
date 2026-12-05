@@ -4,7 +4,8 @@ TASKPIN_DEBUG=1 실행(TaskPinApp)이 단일 인스턴스를 확인한 뒤, 설�
 데이터 폴더(.debug_appdata\\TaskPin)를 통째로 비우고 다시 만든다 - 지난 디버그에서 체크 / 수정 / 삭제한 것,
 만든 프로필, 바꾼 설정, 초기화 백업, 내보낸 파일이 모두 사라진다. 창 자리(KEEP_CONFIG_KEYS)만 이어 받는다.
 
-  - 기본 프로필(SEED_PROFILE): 기능마다 "🧪 ..." TODO 페이지(PAGES) + 진행 중인 Task(SEED_TASK)
+  - 기본 프로필(SEED_PROFILE): 기능마다 "🧪 ..." TODO 페이지(PAGES - 맨 앞 "🧪 캘린더"가 처음 열림)
+    + 진행 중인 Task(SEED_TASK) + 지난 Task(HISTORY_TASKS / CALENDAR_TASKS)
   - 두 번째 프로필(PROFILE_B): 프로필 바꾸기를 시험할 자기 할 일 / 리마인더 / Task
   - 설정: 실제 앱의 config.json(real_config_path - 읽기만 하고 쓰지 않음)에서 시작해 테마 · 단축키 · 태그 등을
     바꾸지 않는다. DEBUG_CONFIG(프로필 / 위젯 보이기)와 내보내기 폴더(데이터 폴더 안 EXPORT_FOLDER)만 덮어쓴다.
@@ -593,10 +594,101 @@ def _v0132_page(ctx):
     ]
 
 
+def _calendar_page(ctx):
+    """캘린더 - 창(a) / 고정 페이지(b) 두 버전을 같은 데이터로 비교한다. 할 일은 여러 날에 흩어 두고
+    (지난 것은 알린 것으로 - 시작하자마자 팝업이 뜨지 않게), Task 기록은 CALENDAR_TASKS 가 이번 달에 흩어 둔다."""
+    now = ctx.now.replace(second=0, microsecond=0)
+
+    def at(days: int, hour: int, minute: int = 0) -> datetime:
+        return (now + timedelta(days=days)).replace(hour=hour, minute=minute)
+
+    def past(text: str, when: datetime, **extra) -> dict:
+        return {"text": f"{text} {_token(when)}", "fired": todo_store.due_key(when.astimezone()), **extra}
+
+    later = max(now + timedelta(minutes=30), now.replace(hour=18, minute=0))  # 오늘 남은 (자정 무렵이면 내일)
+    busy = 3  # 할 일이 몰린 날 (+N)
+    return [
+        _check(
+            {
+                "text": "a. 캘린더 창 (별도 창)",
+                "children": [
+                    "Ctrl+D 또는 좌패널 우클릭 '캘린더' → 일반 창(제목줄 · Alt+Tab)으로 이번 달, 오늘은 강조색 동그라미",
+                    ("칸마다 'HH:mm 제목' 줄: Task 는 옅은 막대(완료 강조색 / 해제 경고색 / 지남 흐림 / 진행 중 초록),"
+                    " 할 일은 태그색 왼쪽 막대, 완료는 흐리게 + 취소선, 지난 미완료는 경고색"),
+                    f"{busy}일 뒤 칸: 할 일 7개가 다 안 들어가면 '+N' → 칸을 누르면 오른쪽 목록에 전부",
+                    "칸의 할 일 줄 클릭 → 위젯이 앞으로 나와 그 페이지로 가서 행이 깜빡임 (창은 그대로)",
+                    "오른쪽 목록 체크박스 → 완료 / 해제, 위젯 목록에도 바로 반영 → Ctrl+Z(위젯)로 되돌리면 창도 돌아옴",
+                    ("목록 아래 입력칸에 쓰고 Enter → 그날 09:00 토큰으로 '마지막으로 본 실제 페이지'에 추가"
+                    " (placeholder 의 → 페이지 이름), '(@...' 토큰을 직접 쓰면 그 시각 그대로"),
+                    "어제 날짜에 추가 → 지연(경고색)으로 보이지만 알림 팝업은 뜨지 않음",
+                    "빈 날 더블클릭 → 그날을 고르고 입력칸으로",
+                    ("[주] → 7열 시간 축: Task 는 시작~종료 블록, 겹친 두 Task 는 칸을 나눔, 할 일은 시각에 점 + 제목,"
+                    " 오늘 열에 지금 시각 선, 06시 / 23시 Task 가 있는 주는 시간 축이 넓어짐"),
+                    "주간 빈 칸 더블클릭 → 그 시각(15분 단위)이 placeholder 에 → 추가하면 그 시각 토큰",
+                    "진행 중 Task 클릭 → [수정] 창 / 지난 Task 클릭 → 목록에서 상세 업무가 펼쳐짐 (다시 누르면 접힘)",
+                    "칩 Task / 할 일 / 완료 / 보관 → 바로 거름, '보관' 켬 → 정리한 완료 항목이 '보관'으로 흐리게",
+                    "← → ↑ ↓ 날 / 주 이동, PgUp / PgDn 달(주간은 주), Home 오늘, Enter 입력칸, Esc 닫기, 칸 위 휠 → 달 넘김",
+                    "창 크기 · 위치 · 목록 폭 · 월/주를 바꾸고 닫음 → VS Code '디버그 (데이터 유지)'로 다시 열면 그대로",
+                    "위젯에서 할 일 추가 / 체크 / 삭제, Task 등록 / 완료 → 열린 창이 바로 다시 그려짐",
+                    "설정 Appearance 추천 테마 / 강조색 / 우패널 글자 배율 → 창 색과 글자 크기가 따라감 (투명도는 안 따름)",
+                ],
+            },
+            {
+                "text": "b. 고정 페이지 '캘린더' (미완료 다음 칩)",
+                "children": [
+                    "페이지 칩 '캘린더'(달력 아이콘, 숫자 = 오늘 할 일 수) → 목록 · 검색 줄 · 입력칸 대신 미니 달력",
+                    "날짜 칸에는 점 3개까지 + 더 있으면 작은 '+', 칸에 마우스를 올리면 툴팁에 그날 목록",
+                    ("날짜를 누르면 아래 목록, 목록 할 일 한 번 클릭 = 고르기만 / 더블클릭 · 우클릭 '원래 페이지에서 보기'"
+                    " → 그 페이지로 넘어가 깜빡임"),
+                    "아래 입력칸 추가 → 마지막으로 본 실제 페이지에 그날 토큰으로, 미니 달력에 점이 생김",
+                    "체크 후 Ctrl+Z → 캘린더 페이지에 머문 채 되돌아감",
+                    "← → ↑ ↓ / PgUp / PgDn / Home 이 달력을 움직임 (페이지 칩 · Ctrl+PgUp/Dn · F5 바로가기는 그대로)",
+                    "캘린더 페이지에서 A · Ctrl+F · Ctrl+V · F2 · 드래그 · 우클릭 할 일 메뉴는 아무것도 하지 않음",
+                    "칩 우클릭 '캘린더 페이지 표시' 끔 → 칩이 사라지고 첫 페이지로, 다시 켜면 '미완료' 다음에",
+                    "검색 줄을 연 채 캘린더 칩 → 검색 줄이 숨고, 다른 페이지로 돌아가면 다시 보임",
+                    "보이기 칩은 창과 함께 씀 - 페이지에서 '보관'을 켜면 창에서도 켜져 있음",
+                ],
+            },
+            {
+                "text": "공통",
+                "children": [
+                    f"'{PROFILE_B}'로 바꾸면 그 프로필의 할 일 / Task 만 (창 · 페이지 모두)",
+                    "날짜 없는 할 일과 구분선은 캘린더에 나오지 않음 (아래 예제)",
+                    "미룬 할 일은 미룬 시각의 날에, 하위 할 일도 날짜가 있으면 나옴",
+                    "앱 아이콘 / exe 아이콘에는 영향 없음 - 설치본에서 확인할 것 없음",
+                ],
+            },
+        ),
+        "---",
+        past("🧪 어제 지연된 할 일 - 경고색", at(-1, 15)),
+        past("🧪 어제 끝낸 할 일", at(-1, 11), done=True),
+        {"text": f"🧪 오늘 남은 할 일 (빨강) {_token(later)}", "tag": "red"},
+        {"text": f"🧪 오늘 남은 할 일 (파랑) {_token(later + timedelta(minutes=15))}", "tag": "blue"},
+        {"text": f"🧪 오늘 남은 할 일 (사용자 태그) {_token(later + timedelta(minutes=30))}", "tag": ctx.custom_tag()},
+        {"text": f"!🧪 중요 - 내일 보고 {_token(at(1, 10))}"},
+        *[
+            {"text": f"🧪 몰린 날 {i + 1} {_token(at(busy, 8 + i))}", "tag": ("green", "orange", None)[i % 3]}
+            for i in range(7)
+        ],
+        {"text": f"🧪 다음 주 회의 📅 {_token(at(8, 14, 30))}"},
+        {"text": f"🧪 다음 달 일정 (달 넘김 확인) {_token(at(35, 9))}"},
+        past("🧪 미룬 할 일 - 원래 어제, 내일 10시로 미룸", at(-1, 9), snooze=at(1, 10)),
+        {
+            "text": "🧪 날짜 없는 상위 - 캘린더에 없음",
+            "children": [f"🧪 날짜 있는 하위 - 캘린더에 나옴 {_token(at(2, 13))}"],
+        },
+        "------",
+        past("🧪 정리(보관)한 완료 항목 - 칩 '보관'을 켜면 보임", at(-2, 10), done=True, archive=True),
+        "🧪 날짜 없는 할 일 - 캘린더에 없음",
+    ]
+
+
 # (페이지 이름, 내용) - 기본 프로필에 이 순서로 만든다 (새 프로필의 "페이지 1" 뒤).
-# 맨 앞은 이번 개선 묶음 페이지 - 디버그 앱이 처음 연다
+# 맨 앞은 지금 작업 중인 캘린더 페이지 - 디버그 앱이 처음 연다
+CALENDAR_PAGE = f"{PREFIX}캘린더"
 V0132_PAGE = f"{PREFIX}v0.1.32 개선"
 PAGES = (
+    (CALENDAR_PAGE, _calendar_page),
     (V0132_PAGE, _v0132_page),
     (f"{PREFIX}Task·위젯", _task_page),
     (f"{PREFIX}계층·접기", _tree_page),
@@ -649,6 +741,17 @@ HISTORY_TASKS = (
     (3, 10, 0, 120, "🧪 내리지 않고 지난 업무", None, ""),
 )
 HISTORY_FILLER = 20  # 지난 날짜 완료 Task 를 이만큼 더 (스크롤 시험)
+# 캘린더 시험용 지난 Task (HISTORY_TASKS 와 같은 모양) - 여러 날에 흩어 두고, 한 날은 두 블록이 겹치고,
+# 이른 아침 / 늦은 밤 Task 로 주간 보기 시간 축이 넓어진다
+CALENDAR_TASKS = (
+    (2, 13, 30, 90, "🧪 캘린더 - 완료 업무", task_store.COMPLETED, "주간 보기 블록 / 월간 칸 막대"),
+    (2, 16, 0, 45, "🧪 캘린더 - 해제 업무", task_store.RELEASED, ""),
+    (5, 10, 0, 120, "🧪 겹친 업무 A (2시간)", task_store.COMPLETED, "겹친 두 블록은 칸을 나눈다"),
+    (5, 11, 0, 30, "🧪 겹친 업무 B", task_store.COMPLETED, ""),
+    (6, 22, 30, 60, "🧪 늦은 밤 업무 - 시간 축이 넓어짐", None, ""),
+    (12, 6, 0, 60, "🧪 이른 아침 업무 - 시간 축이 넓어짐", task_store.COMPLETED, ""),
+    (16, 14, 0, 60, "🧪 지난달일 수도 있는 업무", task_store.COMPLETED, "달을 넘겨 확인"),
+)
 
 
 def _seed_history(now: datetime) -> int:
@@ -659,7 +762,7 @@ def _seed_history(now: datetime) -> int:
     slot = task_clock.floor_slot(now.astimezone()).replace(tzinfo=None)
     today_base = slot - timedelta(minutes=45 + 90)
     now = now.replace(tzinfo=None)
-    for days, hour, minute, minutes, title, result, detail in HISTORY_TASKS:
+    for days, hour, minute, minutes, title, result, detail in HISTORY_TASKS + CALENDAR_TASKS:
         if days == 0:
             start = today_base + timedelta(minutes=minute)
         else:

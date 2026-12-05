@@ -296,3 +296,47 @@ def test_undo_redo_shortcuts_default():
     # 사용자가 이미 Ctrl+Z 를 다른 동작에 쓰면 새 동작은 비워 둔다
     used = {"shortcuts": {"todo_search": "Ctrl+Z"}}
     assert widget_config.shortcuts(used)["todo_undo"] == ""
+
+
+def test_calendar_settings_defaults_and_broken_values():
+    cfg = dict(widget_config.DEFAULT_CONFIG)
+    assert widget_config.show_calendar_page(cfg)
+    assert widget_config.calendar_view(cfg) == "month"
+    assert widget_config.calendar_geometry(cfg) is None
+    assert widget_config.calendar_agenda_width(cfg) is None
+    assert widget_config.shortcuts(cfg)["calendar"] == "Ctrl+D"
+
+    assert not widget_config.show_calendar_page({"show_calendar_page": False})
+    assert widget_config.show_calendar_page({"show_calendar_page": "x"})  # False 로 저장했을 때만 숨김
+    assert widget_config.calendar_view({"calendar_view": "week"}) == "week"
+    assert widget_config.calendar_view({"calendar_view": "day"}) == "month"
+    # 최소 크기보다 작으면 최소로, 깨졌으면 None
+    assert widget_config.calendar_geometry({"calendar_geometry": [10, 20, 100, 900]}) == [
+        10,
+        20,
+        widget_config.CALENDAR_MIN_SIZE[0],
+        900,
+    ]
+    for broken in ([1, 2, 3], [1, 2, 3.5, 4], "x", [True, 2, 700, 500]):
+        assert widget_config.calendar_geometry({"calendar_geometry": broken}) is None
+    assert widget_config.calendar_agenda_width({"calendar_agenda_width": 280}) == 280
+    assert widget_config.calendar_agenda_width({"calendar_agenda_width": 0}) is None
+
+
+def test_calendar_shortcut_left_empty_when_key_taken():
+    # 사용자가 이미 Ctrl+D 를 다른 동작에 쓰면 새 동작 '캘린더 열기'는 비워 둔다
+    cfg = {"shortcuts": {"settings": "Ctrl+D"}}
+    assert widget_config.shortcuts(cfg)["calendar"] == ""
+
+
+def test_import_keeps_calendar_keys(tmp_path):
+    path = tmp_path / "c.json"
+    path.write_text(
+        '{"calendar_view": "week", "calendar_filters": {"archived": true},'
+        ' "show_calendar_page": false}',
+        encoding="utf-8",
+    )
+    cfg = widget_config.read_import(str(path))
+    assert cfg["calendar_view"] == "week"
+    assert cfg["calendar_filters"] == {"archived": True}
+    assert cfg["show_calendar_page"] is False

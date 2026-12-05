@@ -3311,7 +3311,11 @@ class TodoPanel(QWidget):
     def edit_current(self, rename_page: bool = False):
         """할 일 수정(고정 F2 / 설정 단축키, 기본 Enter): 지금 행(마지막으로 고른 행)을 그 자리에서 수정한다.
         rename_page: 고른 할 일이 없으면 지금 페이지 이름을 바꾼다 (F2 만 - Enter 로 이름 창이 뜨지 않게).
-        구분선은 고치지 않는다."""
+        구분선은 고치지 않는다. 캘린더 페이지에서는 Enter 만 그날 할 일 추가 입력칸으로 (F2 는 아무것도 안 함)."""
+        if self._calendar():
+            if not rename_page:
+                self._ensure_calendar_pane().agenda.focus_input()
+            return
         row = self._current_row()
         if row is None:
             if rename_page:
