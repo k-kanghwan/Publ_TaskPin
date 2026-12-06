@@ -66,6 +66,7 @@ from PySide6.QtCore import (
     QPoint,
     QPointF,
     QRectF,
+    QSize,
     Qt,
     QTimer,
     QVariantAnimation,
@@ -826,6 +827,11 @@ class TodoPanel(QWidget):
     # 페이지 우클릭 "캘린더 페이지 표시"를 바꿈 - 보일지 (위젯이 cfg 에 저장)
     calendar_visibility_changed = Signal(bool)
     calendar_filters_changed = Signal(dict)  # 캘린더 페이지의 보이기 칩 (위젯이 cfg 에 저장)
+    # 캘린더 페이지 표시를 바꿔 최소 높이가 바뀜 (위젯이 크기 제한을 다시 건다)
+    min_size_changed = Signal()
+    calendar_view_changed = Signal(str)  # 캘린더 페이지의 월 / 주 (위젯이 cfg calendar_page_view 에 저장)
+    # 캘린더 페이지의 페이지 필터를 바꿈 (프로필 DB 에 저장한 뒤 - 캘린더 창도 다시 읽어 맞춘다)
+    calendar_page_filter_changed = Signal(object)
     items_changed = Signal()  # 목록을 다시 그림 (할 일이 바뀌었을 수 있다 - 캘린더 창이 다시 읽는다)
     pages_changed = Signal()  # 페이지 목록 / 지금 페이지가 바뀜 (캘린더 창의 페이지 드롭다운)
     calendar_requested = Signal()  # 입력칸 왼쪽 캘린더 버튼 - 위젯이 캘린더 창을 띄운다
@@ -843,6 +849,7 @@ class TodoPanel(QWidget):
         remember_scroll=None,
         show_calendar=None,
         calendar_filters=None,
+        calendar_view=None,
         parent=None,
     ):
         """snippets_provider: () -> {트리거: 문구} (입력칸 스니펫 치환)
@@ -854,13 +861,16 @@ class TodoPanel(QWidget):
         show_pending: () -> bool. 맨 앞 고정 페이지 "미완료"를 보일지 (widget_config.show_pending_page)
         remember_scroll: () -> bool. 페이지마다 보던 스크롤 자리를 기억할지 (widget_config.remember_scroll)
         show_calendar: () -> bool. 고정 페이지 "캘린더"를 보일지 (widget_config.show_calendar_page)
-        calendar_filters: () -> dict. 캘린더 보이기 토글 (cfg calendar_filters - 창과 함께 씀)"""
+        calendar_filters: () -> dict. 캘린더 보이기 토글 (cfg calendar_filters - 창과 함께 씀)
+        calendar_view: () -> str. 캘린더 페이지의 월 / 주 (widget_config.calendar_page_view)"""
         super().__init__(parent)
         self._show_pending = show_pending or (lambda: True)
         self._show_calendar = show_calendar or (lambda: True)
         self._calendar_filters = calendar_filters or (lambda: None)
+        self._calendar_view = calendar_view or (lambda: "month")
         self._calendar_provider = lambda days, archived: []  # set_calendar_provider (TaskPinApp)
-        self._calendar_pane = None  # 캘린더 페이지를 처음 볼 때 만든다
+        # 캘린더 페이지 - 표시가 켜져 있으면 __init__ 끝에서 미리 (숨겨) 만든다 (최소 높이를 재야 하므로)
+        self._calendar_pane = None
         self._remember_scroll = remember_scroll or (lambda: True)
         self._snippets_provider = snippets_provider
         self._custom_tags_provider = custom_tags_provider
@@ -1042,6 +1052,8 @@ class TodoPanel(QWidget):
         self._undo_effects = []  # 다음 걸음에 붙일 DB 부수효과 (삭제 이력 / 보관)
         self._reset_history()
 
+        if self._show_calendar():
+            self._ensure_calendar_pane()
         self.apply_appearance()
         self._apply_page_mode()
         self._rebuild()
@@ -1090,6 +1102,7 @@ class TodoPanel(QWidget):
         self._place_page_bar(t.page_bar)
         if self._calendar_pane is not None:
             self._calendar_pane.apply_appearance()
+        self.updateGeometry()  # 글자 배율 / 페이지 표시 위치에 따라 캘린더 최소 높이가 바뀐다
 
     def _place_page_bar(self, position: str):
         """페이지 표시를 목록 위 / 아래(이름 + 점) 또는 왼쪽 / 오른쪽(세로 점)에 놓는다."""
@@ -2060,7 +2073,28 @@ class TodoPanel(QWidget):
     def _refresh_calendar_pane(self):
         pane = self._ensure_calendar_pane()
         pane.set_filters(self._calendar_filters())
+        pane.set_page_filter(todo_pages.calendar_filter())  # 창과 같은 값 (프로필 DB)
         pane.refresh()
+
+    def _on_calendar_page_filter(self, page_id):
+        """캘린더 페이지에서 페이지 필터를 바꿈: 창과 같은 곳(프로필 DB meta)에 저장한다."""
+        todo_pages.set_calendar_filter(page_id)
+        self.calendar_page_filter_changed.emit(page_id)
+
+    def minimumSizeHint(self) -> QSize:
+        """캘린더 페이지 표시가 켜져 있으면 달력 + 고른 날 몇 줄이 들어갈 높이를 최소로 (위젯 최소 높이에 들어감 -
+        세로 모드는 좌측 칼럼이, 가로 모드는 ClockWidget._min_height 가 잰다). 페이지를 넘겨도 크기는 그대로."""
+        hint = super().minimumSizeHint()
+        if self._show_calendar() and self._calendar_pane is not None:
+            hint.setHeight(max(hint.height(), self.calendar_min_height()))
+        return hint
+
+    def calendar_min_height(self) -> int:
+        """캘린더 페이지에 필요한 높이: 달력(머리줄 2 + 월간 + 고른 날 목록 + 입력칸) + 위 / 아래 페이지 표시"""
+        height = self._ensure_calendar_pane().minimumSizeHint().height()
+        if theme.current().page_bar in ("top", "bottom"):
+            height += self.page_bar.minimumSizeHint().height() + self._root.spacing()
+        return height
 
     def _ensure_calendar_pane(self) -> CalendarPane:
         """캘린더 페이지를 처음 볼 때 달력을 만들어 목록 자리 옆에 (숨겨) 둔다."""
@@ -2070,9 +2104,14 @@ class TodoPanel(QWidget):
                 self.target_page_name,
                 self._snippets_provider,
                 self.tag_color,
+                self.pages,
+                self.real_page_id,
                 parent=self,
                 reminders_provider=self.reminders,
             )
+            pane.set_view(self._calendar_view(), notify=False)
+            pane.view_changed.connect(self.calendar_view_changed)
+            pane.page_filter_changed.connect(self._on_calendar_page_filter)
             pane.todo_toggled.connect(self.set_done)
             pane.todo_open.connect(self.reveal_item)
             pane.todo_add.connect(self.add_dated)
@@ -2328,6 +2367,7 @@ class TodoPanel(QWidget):
         """페이지 우클릭 "캘린더 페이지 표시": 위젯이 설정에 저장한 뒤 페이지 표시를 맞춘다."""
         self.calendar_visibility_changed.emit(visible)
         self.sync_pending_page()
+        self.min_size_changed.emit()
 
     def _on_pending_toggled(self, visible: bool):
         """페이지 우클릭 "미완료 페이지 표시": 위젯이 설정에 저장한 뒤 페이지 표시를 맞춘다."""
@@ -2337,10 +2377,13 @@ class TodoPanel(QWidget):
     def sync_pending_page(self):
         """설정(미완료 / 캘린더 페이지 표시)이 바뀐 뒤: 숨겼는데 그 페이지를 보는 중이면 첫 페이지로 넘기고
         페이지 표시를 다시 맞춘다 (설정 가져오기에서도 부른다)."""
+        if self._show_calendar():
+            self._ensure_calendar_pane()
         if self._page_id not in self._nav_ids():
             self.set_page(self._pages[0]["id"])
         else:
             self._sync_page_bar()
+        self.updateGeometry()  # 캘린더 표시에 따라 최소 높이가 바뀐다
 
     def _current_page(self) -> dict:
         return next(page for page in self._nav_pages() if page["id"] == self._page_id)

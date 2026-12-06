@@ -141,6 +141,7 @@ class TaskPinApp(TrayApp):
         panel.items_changed.connect(self._refresh_calendars)
         panel.pages_changed.connect(self._refresh_calendars)
         panel.calendar_filters_changed.connect(self._refresh_calendars)
+        panel.calendar_page_filter_changed.connect(self._refresh_calendars)
         panel.task_open_requested.connect(self._open_calendar_task)
         self.widget.quit_requested.connect(self.app_close)
         self.widget.visibility_changed.connect(self.sync_widget_toggle_action)
@@ -410,8 +411,9 @@ class TaskPinApp(TrayApp):
             window.todo_add.connect(panel.add_dated)
             window.task_open.connect(self._open_calendar_task)
             window.filters_changed.connect(self._refresh_calendars)
-            # 페이지 필터는 페이지 id 라 프로필(DB)마다 기억한다
+            # 페이지 필터는 페이지 id 라 프로필(DB)마다 기억한다 (캘린더 페이지도 같은 값 - 다시 읽어 맞춤)
             window.page_filter_changed.connect(todo_pages.set_calendar_filter)
+            window.page_filter_changed.connect(self._refresh_calendars)
             window.destroyed.connect(self._on_calendar_destroyed)
             self._calendar = window
         self._calendar.set_page_filter(todo_pages.calendar_filter())

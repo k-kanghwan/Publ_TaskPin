@@ -229,6 +229,7 @@ DEFAULT_CONFIG = {
     "calendar_geometry": None,  # 창 [x, y, 폭, 높이] / None 이면 주 모니터 가운데 기본 크기
     "calendar_agenda_width": None,  # 창 오른쪽 "고른 날" 목록 폭(px)
     "calendar_view": "month",  # 창 보기 (CALENDAR_VIEWS)
+    "calendar_page_view": "month",  # 고정 페이지 "캘린더" 보기 (CALENDAR_VIEWS - 폭이 달라 창과 따로)
     # 보이기 토글 {"task", "todo", "done", "archived"} - 창과 페이지가 함께 씀 (calendar_data.clean_filters)
     "calendar_filters": None,
     "show_calendar_page": True,  # 고정 페이지 "캘린더"를 보일지 (페이지 칩 우클릭 "캘린더 페이지 표시")
@@ -342,6 +343,12 @@ def show_calendar_page(cfg: dict) -> bool:
 
 def calendar_view(cfg: dict) -> str:
     value = cfg.get("calendar_view")
+    return value if value in CALENDAR_VIEWS else CALENDAR_VIEWS[0]
+
+
+def calendar_page_view(cfg: dict) -> str:
+    """고정 페이지 "캘린더"의 월 / 주 (창의 calendar_view 와 따로)"""
+    value = cfg.get("calendar_page_view")
     return value if value in CALENDAR_VIEWS else CALENDAR_VIEWS[0]
 
 
