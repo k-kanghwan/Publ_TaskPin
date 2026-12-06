@@ -37,6 +37,7 @@ from PySide6.QtGui import QFont, QGuiApplication
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
 from manager import (
+    calendar_data,
     db,
     os_win,
     profiles,
@@ -44,9 +45,11 @@ from manager import (
     task_clock,
     task_store,
     todo_pages,
+    todo_store,
     widget_config,
 )
 from ui import menus, theme
+from ui.calendar_window import CalendarWindow
 from ui.clock_widget import ClockWidget
 from ui.confirm_dialog import ConfirmDialog
 from ui.settings_dialog import SettingsDialog
@@ -114,6 +117,8 @@ class TaskPinApp(TrayApp):
         self._apply_theme()
         self.widget = ClockWidget(self.widget_cfg)
         self._settings = None  # 열려 있는 설정창 (한 번에 하나)
+        self._calendar = None  # 열려 있는 캘린더 창 (한 번에 하나)
+        self._calendar_refresh_queued = False
         self.widget.set_profile_menu(self._fill_profile_menu)
         self._sync_profile_ui()
         self._picker = None  # 열려 있는 Task 등록 / 수정 창 (한 번에 하나)
@@ -129,6 +134,14 @@ class TaskPinApp(TrayApp):
             lambda: self.finish_task(task_store.COMPLETED)
         )
         self.widget.settings_requested.connect(self.open_settings)
+        # 캘린더: 창(좌패널 우클릭 "캘린더" / 단축키)과 TODO 고정 페이지 "캘린더"가 같은 데이터(provider)를 쓴다
+        self.widget.calendar_requested.connect(self.open_calendar)
+        panel = self.widget.todo_panel
+        panel.set_calendar_provider(self._calendar_entries)
+        panel.items_changed.connect(self._refresh_calendars)
+        panel.pages_changed.connect(self._refresh_calendars)
+        panel.calendar_filters_changed.connect(self._refresh_calendars)
+        panel.task_open_requested.connect(self._open_calendar_task)
         self.widget.quit_requested.connect(self.app_close)
         self.widget.visibility_changed.connect(self.sync_widget_toggle_action)
         self.widget.reminder_due.connect(
@@ -185,8 +198,10 @@ class TaskPinApp(TrayApp):
             self._shown_task = task
             self.widget.apply_task(task)
             self._refresh_history(now)  # 등록 / 완료 / 해제 / 지난 Task 가 빠짐 - 이력이 바뀐다
+            self._refresh_calendars()  # 캘린더의 Task 결과(진행 중 / 완료 / 해제)도
         elif now.date() != self._history_day:
             self._refresh_history(now)  # 날짜가 바뀌면 오늘 / 어제 머리줄을 다시
+            self._refresh_calendars()  # 캘린더의 오늘 / 지난 할 일 표시도
 
         if self.widget.isVisible():
             end = task.end_at if task is not None else None
@@ -301,6 +316,7 @@ class TaskPinApp(TrayApp):
             self._notified_task_ids.discard(task.id)
         self._task = task
         self.tick_widget()
+        self._refresh_calendars()  # 같은 Task 를 고치면 tick 이 알아채지 못한다 (업무명 / 시각)
 
     def finish_task(self, kind: str):
         """[완료] / [해제](진행 중일 때의 [등록/해제]): 확인 후 기록은 남기고(내린 방식 포함)
@@ -372,6 +388,73 @@ class TaskPinApp(TrayApp):
     def _on_settings_destroyed(self):
         self._settings = None
 
+    # ==========================
+    # 캘린더 (창 ui/calendar_window + TODO 고정 페이지 "캘린더" - manager/calendar_data)
+    # ==========================
+    def open_calendar(self):
+        """좌패널 우클릭 "캘린더" / 단축키: 캘린더 창을 띄운다. 이미 떠 있으면 앞으로 올린다."""
+        if self._calendar is None:
+            panel = self.widget.todo_panel
+            window = CalendarWindow(
+                self.widget_cfg,
+                self._calendar_entries,
+                panel.target_page_name,
+                lambda: snippets.from_config(self.widget_cfg),
+                panel.tag_color,
+                panel.pages,
+                panel.real_page_id,
+                reminders_provider=panel.reminders,
+            )
+            window.todo_open.connect(self.widget.show_todo)
+            window.todo_toggled.connect(panel.set_done)
+            window.todo_add.connect(panel.add_dated)
+            window.task_open.connect(self._open_calendar_task)
+            window.filters_changed.connect(self._refresh_calendars)
+            # 페이지 필터는 페이지 id 라 프로필(DB)마다 기억한다
+            window.page_filter_changed.connect(todo_pages.set_calendar_filter)
+            window.destroyed.connect(self._on_calendar_destroyed)
+            self._calendar = window
+        self._calendar.set_page_filter(todo_pages.calendar_filter())
+        self._calendar.show_front()
+
+    def _on_calendar_destroyed(self):
+        self._calendar = None
+
+    def _calendar_entries(self, days: list, archived: bool) -> list:
+        """캘린더 provider: days 안의 할 일(메모리 목록 - 모든 페이지) + 보관 항목(켰을 때만 DB) + Task 기록(DB)"""
+        panel = self.widget.todo_panel
+        now = datetime.now().astimezone()
+        names = {page["id"]: page["name"] for page in panel.pages()}
+        entries = calendar_data.todo_entries(panel.all_items(), names, now)
+        if archived:
+            entries += calendar_data.todo_entries(
+                todo_store.load_archived(), names, now, archived=True
+            )
+        start, end = calendar_data.range_of(days)
+        current = self._shown_task.id if self._shown_task is not None else None
+        entries += calendar_data.task_entries(task_store.between(start, end, current))
+        return calendar_data.in_days(entries, days)
+
+    def _refresh_calendars(self, *_):
+        """할 일 / Task / 날짜 / 보이기 설정이 바뀜: 다음 차례에 한 번만 다시 읽는다 (한꺼번에 여러 번 와도)."""
+        if not self._calendar_refresh_queued:
+            self._calendar_refresh_queued = True
+            QTimer.singleShot(0, self._do_refresh_calendars)
+
+    def _do_refresh_calendars(self):
+        self._calendar_refresh_queued = False
+        window = self._calendar
+        if window is not None and window.isVisible():
+            window.set_filters(self.widget_cfg.get("calendar_filters"))
+            window.set_page_filter(todo_pages.calendar_filter())  # 프로필을 바꿨으면 그 프로필 값
+            window.refresh()
+        self.widget.todo_panel.refresh_calendar()
+
+    def _open_calendar_task(self, entry):
+        """캘린더에서 진행 중 Task 를 누름: [수정] 창 (지난 Task 는 캘린더 목록이 상세 업무를 펼친다)"""
+        if self._shown_task is not None and entry.id == self._shown_task.id:
+            self.open_task_editor()
+
     def reload_data(self, keep_copy: bool = False):
         """DB 가 바뀐 뒤 ("모든 데이터 초기화" / 프로필 바꾸기): 메모리의 Task / 할 일 상태를 그 DB 로 다시 읽는다.
         열린 등록 / 수정 창은 닫고(닫으며 임시저장되는 것까지) 임시저장한 업무명도 버린다.
@@ -383,6 +466,7 @@ class TaskPinApp(TrayApp):
         self.widget.reload_data(keep_copy=keep_copy)
         self.tick_widget()
         self._refresh_history()  # 보이는 Task 가 그대로(둘 다 없음)여도 프로필이 바뀌면 이력도 바뀐다
+        self._refresh_calendars()
 
     # ==========================
     # 프로필 (Obsidian 의 vault 처럼 - DB 파일 하나가 프로필 하나, manager/profiles)
@@ -625,6 +709,8 @@ class TaskPinApp(TrayApp):
         """설정창 Appearance 변경: 위젯을 다시 입힌다. 팝업은 다음에 띄울 때부터 따른다."""
         self._apply_theme()
         self.widget.apply_appearance()
+        if self._calendar is not None:
+            self._calendar.apply_appearance()
 
     def apply_popup_appearance(self):
         """설정창 알림 창 폭 / 글자 크기 변경: 위젯에는 보이지 않으므로 다시 입히지 않고(깜빡임)
@@ -644,6 +730,7 @@ class TaskPinApp(TrayApp):
         self.widget.apply_shortcuts(widget_config.shortcuts(self.widget_cfg))
         self.widget.reload_config()
         self._refresh_history()
+        self._refresh_calendars()
         if self._settings is not None:
             self._settings.reload_values()
 
@@ -688,6 +775,8 @@ class TaskPinApp(TrayApp):
         self.widget_tick.stop()
         if self._settings is not None:
             self._settings.close()
+        if self._calendar is not None:
+            self._calendar.close()  # 창 자리 / 크기를 남긴다
         self.widget.close()
         widget_config.save_config(self.widget_cfg)
         db.close()

@@ -1,6 +1,6 @@
 """위젯 안의 TODO 리스트
 
-- 목록 아래 입력창에서 Enter 로 바로 추가 (별도 창 없음)
+- 목록 아래 입력창에서 Enter 로 바로 추가 (별도 창 없음). 입력칸 왼쪽 캘린더 버튼은 캘린더 창을 연다 (calendar_requested)
 - 입력 중 `(@` 를 치면 리마인더 피커가 떠서 `(@YYYY-MM-DD HH:mm)` 토큰을 넣는다
 - 입력 중 `:idea:` 같은 스니펫 트리거를 치면 설정한 문구(💡)로 바뀐다 (설정창 Snippets 탭)
 - 체크하면 목록 아래로 (취소선은 Appearance 설정), 우클릭 메뉴 "완료 항목 정리"(선택 항목 / 이 페이지 /
@@ -38,6 +38,10 @@
 - 맨 앞 고정 페이지 "미완료"(todo_pages.PENDING_ID): 모든 페이지에서 날짜가 있고 하지 않은 할 일을 시각 순 한 목록으로
   (행 끝에 원래 페이지 이름). 체크 / 수정 / 태그 / 삭제 / 복사와 우클릭 "원래 페이지에서 보기"(reveal_item)만 되고,
   추가 / 드래그 / 잘라내기 / 붙여넣기 / 단계 변경 / 구분선 / 페이지로 이동은 막는다 (모은 목록이라 자리가 없다).
+- 그 다음 고정 페이지 "캘린더"(todo_pages.CALENDAR_ID): 목록 / 검색 줄 / 입력칸 대신 달력(ui/calendar_view.CalendarPane -
+  점만 찍는 월간 보기 + 고른 날 목록)을 보인다. 데이터는 TaskPinApp 의 provider(set_calendar_provider)로 받는다.
+  목록의 할 일은 체크 / 더블클릭으로 원래 페이지에서 보기 / 그날 할 일 추가(add_dated - 마지막으로 본 실제 페이지).
+  두 고정 페이지(_fixed)에는 할 일을 넣을 자리가 없어 추가 / 자리 바꾸기를 막는다.
 - reveal_item: 할 일의 페이지로 넘어가 접힌 상위를 펴고 골라 보인 뒤 행을 깜빡인다 (알림 팝업 클릭에도 씀).
 - 되돌리기 / 다시 실행(Ctrl+Z / Ctrl+Y·Ctrl+Shift+Z, 설정 단축키 - 창 단축키): 저장할 때마다 마지막 저장 상태와
   비교해 한 걸음으로 쌓는다 (manager/todo_undo). 할 일 / 페이지 변경과 삭제 이력 · 보관(정리) 부수효과까지 되돌린다.
@@ -97,6 +101,7 @@ from PySide6.QtWidgets import (
 )
 
 from manager import (
+    calendar_data,
     colors,
     todo_export,
     todo_filter,
@@ -109,23 +114,17 @@ from manager import (
     widget_config,
 )
 from ui import menus, painted, theme
+from ui.calendar_view import CalendarPane
 from ui.confirm_dialog import ConfirmDialog
 from ui.page_bar import PageBar
 from ui.page_switcher import PageSwitcher
 from ui.painted import CheckBox
-from ui.reminder_picker import ReminderPicker
+from ui.reminder_picker import TodoInput
 from ui.smooth_scroll import SmoothScroll
 from ui.tag_dialog import TagDialog
-from ui.text_input import (
-    LineEdit,
-    PreeditLineEdit,
-    expand_snippet_later,
-    py_cursor,
-    utf16_pos,
-)
+from ui.text_input import PreeditLineEdit
 from ui.theme import px
 
-TRIGGER = "(@"
 ROW_HOVER_ALPHA = 24  # 마우스를 올린 행 배경 (테마의 덧칠 색)
 ROW_RADIUS = 4
 SELECTED_BORDER = 2.0  # 선택한 행(이어진 행은 묶어서)의 강조색 테두리 두께(px)
@@ -165,6 +164,7 @@ TAG_COLORS = {
 PLACEHOLDER = "+ 할 일 추가 · (@ 리마인더"
 PLACEHOLDER_CHILD = "+ 하위 할 일 추가 · Esc 선택 해제"
 PLACEHOLDER_PENDING = "미완료 페이지에는 추가할 수 없습니다"
+PLACEHOLDER_CALENDAR = "캘린더 페이지에는 추가할 수 없습니다"
 SEARCH_PLACEHOLDER = "🔍 검색 · Esc 닫기"
 EMPTY_TEXT = "할 일이 없습니다"
 EMPTY_FILTERED_TEXT = "일치하는 할 일이 없습니다"
@@ -224,6 +224,7 @@ WARM_DELAY_MS = 1500
 WARM_BATCH = 8  # 한 번에 만들 행 수 (UI 가 멈춰 보이지 않을 만큼)
 WARM_STEP_MS = 15
 ENTER_ICON_PX = 14  # 입력칸 오른쪽 Enter(↵) 아이콘 (QLineEdit 의 아이콘 칸 16px 안)
+CALENDAR_ICON_PX = 15  # 입력칸 왼쪽 캘린더 버튼 아이콘
 HISTORY_TEXT_PX = 180  # 우클릭 "삭제 이력" 항목의 본문 폭 (넘치면 말줄임)
 CLEAR_ALL_PAGES_SHOWN = 4  # "모든 페이지" 정리 확인 창에 페이지별 개수를 보여줄 페이지 수
 
@@ -305,75 +306,6 @@ def _panel_style(t: theme.Theme) -> str:
 """
 
 
-class TodoInput(LineEdit):
-    """`(@` 를 감지해 리마인더 피커를 띄우고, 스니펫 트리거를 문구로 바꾸는 입력창.
-    Enter 는 창 단축키보다 먼저 받는다 (할 일 수정 단축키를 Enter 로 바꿔도 추가 / 수정이 되게 - LineEdit)"""
-
-    escaped = Signal()
-    focus_lost = Signal()
-
-    def __init__(self, reminders_provider, snippets_provider, parent=None):
-        """reminders_provider: () -> [(datetime, 본문)]  (피커에 보여줄 기존 리마인더)
-        snippets_provider: () -> {트리거: 문구}"""
-        super().__init__(parent)
-        self._reminders_provider = reminders_provider
-        self._snippets_provider = snippets_provider
-        self._picker = None
-        self._trigger_pos = 0
-        self.textEdited.connect(self._on_text_edited)
-
-    @property
-    def picker_open(self) -> bool:
-        return self._picker is not None
-
-    def _on_text_edited(self, text: str):
-        pos = py_cursor(self)
-        if pos >= len(TRIGGER) and text[pos - len(TRIGGER) : pos] == TRIGGER:
-            self.open_picker(pos)
-        else:
-            expand_snippet_later(self, self._snippets_provider)
-
-    def open_picker(self, trigger_pos: int):
-        self._trigger_pos = trigger_pos
-        text = self.text()
-        # 이미 토큰이 있으면(수정 중) 그 시각으로 시작
-        existing = todo_store.parse_reminder(
-            text[: trigger_pos - len(TRIGGER)] + text[trigger_pos:]
-        )
-        self._picker = ReminderPicker(existing, self._reminders_provider(), self)
-        self._picker.picked.connect(self._insert_token)
-        self._picker.closed.connect(self._on_picker_closed)
-        self._picker.popup_for(self)
-
-    def _insert_token(self, dt: datetime):
-        text = self.text()
-        # 토큰은 항목당 하나만 - 기존 토큰은 지우고 `(@` 자리에 새 토큰을 넣는다
-        left = todo_store.REMINDER_RE.sub("", text[: self._trigger_pos - len(TRIGGER)])
-        right = todo_store.REMINDER_RE.sub("", text[self._trigger_pos :])
-        token = todo_store.format_token(dt)
-        if right and not right.startswith(" "):
-            token += " "
-        self.setText(left + token + right)
-        self.setCursorPosition(utf16_pos(self.text(), len(left) + len(token)))
-
-    def _on_picker_closed(self):
-        self._picker = None
-        self.activateWindow()
-        self.setFocus()
-
-    def keyPressEvent(self, event):
-        if event.key() == Qt.Key_Escape:
-            self.escaped.emit()
-            return
-        super().keyPressEvent(event)
-
-    def focusOutEvent(self, event):
-        super().focusOutEvent(event)
-        # 피커로 포커스가 넘어간 경우는 수정 중으로 본다
-        if not self.picker_open:
-            self.focus_lost.emit()
-
-
 class _SearchEdit(PreeditLineEdit):
     """검색칸. Esc 는 FilterBar 가 처리한다."""
 
@@ -384,40 +316,6 @@ class _SearchEdit(PreeditLineEdit):
             self.escaped.emit()
             return
         super().keyPressEvent(event)
-
-
-class _Chip(QPushButton):
-    """검색 줄의 보기 칩 (알약 모양). 스타일시트의 border-radius 는 안티앨리어싱 없이 그려져
-    둥근 끝이 계단처럼 깨지므로 직접 그린다. 크기(글자 / 여백)만 스타일시트(QPushButton#chip)를 따른다."""
-
-    def __init__(self, text: str, parent=None):
-        super().__init__(text, parent)
-        self.setObjectName("chip")
-        self.setCheckable(True)
-        self.setFocusPolicy(Qt.NoFocus)
-        self.setCursor(Qt.PointingHandCursor)
-        self.setAttribute(Qt.WA_Hover, True)
-
-    def paintEvent(self, event):
-        t = theme.current()
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        # 1px 선이 픽셀 경계에 걸쳐 흐려지지 않도록 반 픽셀 안쪽에 그린다
-        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        radius = rect.height() / 2
-        hover = self.underMouse()
-        if self.isChecked():
-            painter.setPen(QPen(QColor(t.accent), 1))
-            painter.setBrush(QColor(t.accent))
-            text_color = t.on_accent
-        else:
-            painter.setPen(QPen(t.overlay_color(90 if hover else 40), 1))
-            painter.setBrush(Qt.NoBrush)
-            text_color = t.text_main if hover else t.text_sub
-        painter.drawRoundedRect(rect, radius, radius)
-        painter.setPen(QColor(text_color))
-        painter.setFont(self.font())
-        painter.drawText(self.rect(), Qt.AlignCenter, self.text())
 
 
 class FilterBar(QWidget):
@@ -438,7 +336,7 @@ class FilterBar(QWidget):
         self._group = QButtonGroup(self)
         self._chips = {}
         for view in todo_filter.VIEWS:
-            chip = _Chip(VIEW_LABELS[view])
+            chip = painted.Chip(VIEW_LABELS[view])
             self._group.addButton(chip)
             self._chips[view] = chip
             chips.addWidget(chip)
@@ -925,6 +823,13 @@ class TodoPanel(QWidget):
     page_changed = Signal(int)  # 지금 페이지가 바뀜 - 페이지 id (위젯이 cfg 에 저장)
     # 페이지 우클릭 "미완료 페이지 표시"를 바꿈 - 보일지 (위젯이 cfg 에 저장)
     pending_visibility_changed = Signal(bool)
+    # 페이지 우클릭 "캘린더 페이지 표시"를 바꿈 - 보일지 (위젯이 cfg 에 저장)
+    calendar_visibility_changed = Signal(bool)
+    calendar_filters_changed = Signal(dict)  # 캘린더 페이지의 보이기 칩 (위젯이 cfg 에 저장)
+    items_changed = Signal()  # 목록을 다시 그림 (할 일이 바뀌었을 수 있다 - 캘린더 창이 다시 읽는다)
+    pages_changed = Signal()  # 페이지 목록 / 지금 페이지가 바뀜 (캘린더 창의 페이지 드롭다운)
+    calendar_requested = Signal()  # 입력칸 왼쪽 캘린더 버튼 - 위젯이 캘린더 창을 띄운다
+    task_open_requested = Signal(object)  # 캘린더 페이지에서 진행 중 Task 를 누름 (calendar_data.Entry)
 
     def __init__(
         self,
@@ -936,6 +841,8 @@ class TodoPanel(QWidget):
         page_id=None,
         show_pending=None,
         remember_scroll=None,
+        show_calendar=None,
+        calendar_filters=None,
         parent=None,
     ):
         """snippets_provider: () -> {트리거: 문구} (입력칸 스니펫 치환)
@@ -945,9 +852,15 @@ class TodoPanel(QWidget):
         confirm_delete: (지울 개수) -> bool. ✕ / 우클릭 "삭제" 전에 묻는다 (설정에 따라 묻지 않고 True)
         page_id: 처음 보여줄 페이지 (cfg todo_page, 없는 페이지면 첫 페이지)
         show_pending: () -> bool. 맨 앞 고정 페이지 "미완료"를 보일지 (widget_config.show_pending_page)
-        remember_scroll: () -> bool. 페이지마다 보던 스크롤 자리를 기억할지 (widget_config.remember_scroll)"""
+        remember_scroll: () -> bool. 페이지마다 보던 스크롤 자리를 기억할지 (widget_config.remember_scroll)
+        show_calendar: () -> bool. 고정 페이지 "캘린더"를 보일지 (widget_config.show_calendar_page)
+        calendar_filters: () -> dict. 캘린더 보이기 토글 (cfg calendar_filters - 창과 함께 씀)"""
         super().__init__(parent)
         self._show_pending = show_pending or (lambda: True)
+        self._show_calendar = show_calendar or (lambda: True)
+        self._calendar_filters = calendar_filters or (lambda: None)
+        self._calendar_provider = lambda days, archived: []  # set_calendar_provider (TaskPinApp)
+        self._calendar_pane = None  # 캘린더 페이지를 처음 볼 때 만든다
         self._remember_scroll = remember_scroll or (lambda: True)
         self._snippets_provider = snippets_provider
         self._custom_tags_provider = custom_tags_provider
@@ -966,6 +879,8 @@ class TodoPanel(QWidget):
         self._pages = todo_pages.load()  # 실제 페이지 (맨 앞 고정 "미완료"는 _nav_pages)
         page_ids = [page["id"] for page in self._pages]
         self._page_id = page_id if page_id in self._nav_ids() else page_ids[0]
+        # 마지막으로 본 실제 페이지 - 고정 페이지에서 할 일을 넣을 곳 (_real_page_id)
+        self._last_real_page = self._page_id if not self._fixed() else page_ids[0]
         self._items = todo_store.load_todos()
         for item in self._items:
             if item["page_id"] not in page_ids:  # 페이지가 사라진 할 일은 첫 페이지로
@@ -1051,6 +966,7 @@ class TodoPanel(QWidget):
         )
         self.page_bar.delete_requested.connect(self.delete_page)
         self.page_bar.pending_toggled.connect(self._on_pending_toggled)
+        self.page_bar.calendar_toggled.connect(self._on_calendar_toggled)
         self._sync_page_bar()
         self._page_bar_pos = None
 
@@ -1106,7 +1022,18 @@ class TodoPanel(QWidget):
         self.enter_action.triggered.connect(self._on_input_return)
         self.input.addAction(self.enter_action, QLineEdit.TrailingPosition)
         self.input.textChanged.connect(self._update_enter_action)
-        root.addWidget(self.input)
+        # [캘린더 버튼][입력칸] - 버튼은 입력칸이 꺼져도(미완료 페이지) 누를 수 있다.
+        # 캘린더 페이지에서는 줄째 숨긴다 (_apply_page_mode)
+        self.btn_calendar = painted.IconButton(painted.calendar_pixmap)
+        self.btn_calendar.clicked.connect(self.calendar_requested)
+        self.set_calendar_shortcut("")
+        self.input_row = QWidget()
+        row = QHBoxLayout(self.input_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+        row.addWidget(self.btn_calendar)
+        row.addWidget(self.input, 1)
+        root.addWidget(self.input_row)
 
         # 되돌리기 / 다시 실행: 마지막 저장 상태(_baseline)와 비교해 저장할 때마다 한 걸음씩 쌓는다
         self._history = todo_undo.History()
@@ -1154,9 +1081,15 @@ class TodoPanel(QWidget):
         self.refresh_rows()
         self.container.update()  # 가이드 선 / 행 구분선 / 선택 테두리 색
         self._paint_enter_icon(t)
+        # 캘린더 버튼은 입력칸 높이의 정사각형 (글자 배율을 따름)
+        side = self.input.sizeHint().height()
+        self.btn_calendar.setFixedSize(side, side)
+        self.btn_calendar.set_icon_size(px(CALENDAR_ICON_PX, t.todo_scale))
         self.page_bar.apply_appearance()
         self.page_bar.set_counts(self._open_counts())  # 할 일 수 설정(하위 포함 / 최상위만)
         self._place_page_bar(t.page_bar)
+        if self._calendar_pane is not None:
+            self._calendar_pane.apply_appearance()
 
     def _place_page_bar(self, position: str):
         """페이지 표시를 목록 위 / 아래(이름 + 점) 또는 왼쪽 / 오른쪽(세로 점)에 놓는다."""
@@ -1167,7 +1100,7 @@ class TodoPanel(QWidget):
         if position == "top":
             self._root.insertWidget(0, self.page_bar)  # 검색 줄보다 위
         elif position == "bottom":
-            self._root.insertWidget(self._root.indexOf(self.input), self.page_bar)
+            self._root.insertWidget(self._root.indexOf(self.input_row), self.page_bar)
         elif position == "left":
             self._middle.insertWidget(0, self.page_bar)
         else:
@@ -1207,6 +1140,8 @@ class TodoPanel(QWidget):
         미완료 페이지면 모든 페이지에서 날짜가 있고 하지 않은 할 일 (시각 순 - todo_filter.pending)"""
         if self._pending():
             return todo_filter.pending(self._items)
+        if self._calendar():  # 목록 대신 달력 - 목록 동작은 할 일이 없어 저절로 아무것도 하지 않는다
+            return []
         return [item for item in self._items if item["page_id"] == self._page_id]
 
     def _page_ids(self) -> list:
@@ -1216,6 +1151,8 @@ class TodoPanel(QWidget):
     def _nav_pages(self) -> list:
         """페이지 표시 / 넘기기 순서: 맨 앞 고정 페이지 "미완료"(설정으로 숨길 수 있음) + 실제 페이지"""
         pinned = [todo_pages.pending_page()] if self._show_pending() else []
+        if self._show_calendar():
+            pinned.append(todo_pages.calendar_page())
         return pinned + self._pages
 
     def _nav_ids(self) -> list:
@@ -1225,12 +1162,24 @@ class TodoPanel(QWidget):
         """지금 페이지가 고정 페이지 "미완료"인지 - 모은 목록이라 추가 / 자리 바꾸기는 막는다"""
         return self._page_id == todo_pages.PENDING_ID
 
+    def _fixed(self) -> bool:
+        """지금 페이지가 고정 페이지(미완료 / 캘린더)인지 - 넣을 자리가 없어 추가 / 자리 바꾸기는 막는다"""
+        return todo_pages.is_fixed(self._page_id)
+
+    def _calendar(self) -> bool:
+        """지금 페이지가 고정 페이지 "캘린더"인지 - 목록 대신 달력"""
+        return self._page_id == todo_pages.CALENDAR_ID
+
     def _real_page_id(self) -> int:
-        """할 일을 넣을 실제 페이지 (미완료 페이지를 보는 중이면 첫 페이지)"""
-        return self._pages[0]["id"] if self._pending() else self._page_id
+        """할 일을 넣을 실제 페이지 (고정 페이지를 보는 중이면 마지막으로 본 실제 페이지, 없으면 첫 페이지)"""
+        if not self._fixed():
+            return self._page_id
+        ids = self._page_ids()
+        return self._last_real_page if self._last_real_page in ids else ids[0]
 
     def _sync_page_bar(self):
         self.page_bar.set_pages(self._nav_pages(), self._page_id)
+        self.pages_changed.emit()  # 페이지 추가 / 이름 / 순서 / 삭제 / 넘기기가 모두 여기를 지난다
 
     def _page_of(self, item_id):
         item = self._find(item_id)
@@ -1271,7 +1220,7 @@ class TodoPanel(QWidget):
         고른 항목이 구분선이면 하위가 아니라 그 바로 아래(같은 상위)에 넣는다.
         거르는 중이면 새 항목이 숨지 않도록 전체 보기로 돌아간다 (검색 줄은 열어 둔다).
         미완료 페이지에는 넣지 않는다 (모은 목록이라 자리가 없다)."""
-        if self._pending():
+        if self._fixed():
             return
         self._show_all()
         item = todo_store.new_item(text, self._page_id)
@@ -1293,7 +1242,7 @@ class TodoPanel(QWidget):
     def add_separator_below(self, anchor_id=None):
         """우클릭 "아래에 구분선 추가": 그 행 바로 아래(같은 상위)에 구분선을 넣고 고른다. 행이 없으면 맨 뒤에.
         완료된 상위 아래면 구분선도 완료로 둔다 (구분선 때문에 상위가 미완료로 돌아가지 않게)."""
-        if self._pending():
+        if self._fixed():
             return
         self._show_all()
         item = todo_store.new_item(todo_store.SEPARATOR, self._page_id)
@@ -1331,7 +1280,7 @@ class TodoPanel(QWidget):
         """잘라내기(Ctrl+X / 설정 단축키): 선택 항목(하위와 함께)을 흐리게 표시만 해 두고, 붙여넣으면 그 자리로
         옮긴다 (다른 페이지로도). 붙여넣기 전에는 아무것도 바뀌지 않는다 - Esc / 다시 복사하면 풀린다.
         미완료 페이지에서는 자리를 옮기는 동작이라 하지 않는다 (복사는 된다)."""
-        if not self._pending():
+        if not self._fixed():
             self._take_selected(cut=True)
 
     def _take_selected(self, cut: bool):
@@ -1376,7 +1325,7 @@ class TodoPanel(QWidget):
 
     def _can_paste(self) -> bool:
         clip = self._clipboard
-        if clip is None or self._pending():
+        if clip is None or self._fixed():
             return False
         return not clip["cut"] or any(self._find(i) for i in clip["ids"])
 
@@ -1471,6 +1420,7 @@ class TodoPanel(QWidget):
                 item["page_id"] = page_ids[0]
         todo_tree.detach_orphans(self._items)
         self._page_id = page_id if page_id in self._nav_ids() else page_ids[0]
+        self._last_real_page = self._page_id if not self._fixed() else page_ids[0]
         self._selected.clear()
         self._anchor_id = None
         self._last_ids.clear()
@@ -1528,7 +1478,7 @@ class TodoPanel(QWidget):
 
     def set_all_collapsed(self, collapsed: bool):
         """우클릭 "모두 접기" / "모두 펼치기". 지금 행은 화면에 남겨 둔다. (미완료 페이지는 계층 없이 보임)"""
-        if not self._pending() and todo_tree.set_all_collapsed(
+        if not self._fixed() and todo_tree.set_all_collapsed(
             self._page_items(), collapsed
         ):
             self._save_and_rebuild()
@@ -1569,7 +1519,7 @@ class TodoPanel(QWidget):
         내리기는 화면에서 바로 위 형제의 하위 맨 뒤로 (위 형제가 없거나 구분선이면 그대로),
         올리기는 상위 바로 뒤 형제로 (최상위면 그대로). 거르는 중에는 숨은 형제가 있어 옮기지 않는다.
         이어진 형제를 함께 고르면 순서를 지킨다 (내리기는 앞부터, 올리기는 뒤부터 옮김)."""
-        if self._shown_ids is not None or self._pending():
+        if self._shown_ids is not None or self._fixed():
             return
         roots = todo_tree.top_selected(self._items, self._selected_ids())
         changed = False
@@ -1847,7 +1797,10 @@ class TodoPanel(QWidget):
     # 검색 / 날짜별 보기
     # ==================================================
     def open_search(self):
-        """Ctrl+F / 우클릭 "검색": 검색 줄을 열고 검색칸으로 커서 이동 (이미 열려 있으면 이동만)"""
+        """Ctrl+F / 우클릭 "검색": 검색 줄을 열고 검색칸으로 커서 이동 (이미 열려 있으면 이동만)
+        캘린더 페이지에는 목록이 없어 열지 않는다."""
+        if self._calendar():
+            return
         if self.filter_bar.isHidden():
             self.filter_bar.show()
             self._update_counts(datetime.now().astimezone())
@@ -2003,6 +1956,9 @@ class TodoPanel(QWidget):
             self._anchor_id = None
         self._apply_selection()
         self._update_rainbow()
+        if self._calendar():
+            self._refresh_calendar_pane()
+        self.items_changed.emit()
 
     def _open_counts(self) -> dict:
         """페이지 id -> 체크 안 한 할 일 수 (구분선 제외) - 페이지 이름 칩 / 바로가기에 표시.
@@ -2017,6 +1973,9 @@ class TodoPanel(QWidget):
                 continue
             counts[item["page_id"]] = counts.get(item["page_id"], 0) + 1
         counts[todo_pages.PENDING_ID] = len(todo_filter.pending(self._items))
+        # 캘린더: 오늘이 날짜인 하지 않은 할 일 수
+        today = datetime.now().astimezone().date()
+        counts[todo_pages.CALENDAR_ID] = calendar_data.today_open(self._items, today)
         return counts
 
     def _new_row(self) -> "TodoRow":
@@ -2053,6 +2012,78 @@ class TodoPanel(QWidget):
         row.deleteLater()
 
     # ==================================================
+    # 캘린더 (고정 페이지 "캘린더" / 캘린더 창이 함께 쓰는 할 일 쪽 동작)
+    # ==================================================
+    def tag_color(self, key):
+        """태그 키의 색 (캘린더 막대 / 점). 없으면 None"""
+        return self._tag_color(key)
+
+    def set_calendar_shortcut(self, keys: str):
+        """캘린더 버튼 툴팁에 설정 단축키(PortableText, "" 이면 없음)를 붙인다 (ClockWidget.apply_shortcuts)."""
+        text = QKeySequence(keys, QKeySequence.PortableText).toString(QKeySequence.NativeText)
+        self.btn_calendar.setToolTip(f"캘린더 열기 ({text})" if text else "캘린더 열기")
+
+    def real_page_id(self) -> int:
+        """캘린더에서 추가한 할 일이 기본으로 들어갈 페이지 (마지막으로 본 실제 페이지 - _real_page_id)"""
+        return self._real_page_id()
+
+    def target_page_name(self) -> str:
+        """캘린더에서 추가한 할 일이 들어갈 페이지 이름 (_real_page_id)"""
+        page_id = self._real_page_id()
+        return next((page["name"] for page in self._pages if page["id"] == page_id), "")
+
+    def add_dated(self, text: str, day, at=None, page_id=None):
+        """캘린더(창 / 페이지)에서 그날 할 일 추가: 리마인더 토큰이 없으면 day 의 at(기본 09:00) 토큰을 붙여
+        page_id 페이지(창의 "추가할 페이지", 없거나 None 이면 마지막으로 본 실제 페이지)의 최상위 맨 뒤에 넣는다.
+        이미 지난 시각이면 알린 것으로 쳐서 팝업이 뜨지 않는다. 되돌리기 한 걸음이다. 넣은 할 일 id (본문이 비면 None)"""
+        text = calendar_data.dated_text(text, day, at)
+        if not todo_store.strip_reminder(text):
+            return None
+        if page_id not in self._page_ids():
+            page_id = self._real_page_id()
+        item = todo_store.new_item(text, page_id)
+        calendar_data.past_fired(item, datetime.now().astimezone())
+        self._items.append(item)
+        self._save_and_rebuild()
+        return item["id"]
+
+    def set_calendar_provider(self, provider):
+        """provider: (날짜 목록, 보관 포함 여부) -> [calendar_data.Entry] (TaskPinApp - Task 는 DB 에서 읽는다)"""
+        self._calendar_provider = provider
+        self.refresh_calendar()
+
+    def refresh_calendar(self):
+        """캘린더 페이지를 보는 중이면 다시 읽는다 (Task / 날짜 / 보이기 설정이 바뀜)."""
+        if self._calendar():
+            self._refresh_calendar_pane()
+
+    def _refresh_calendar_pane(self):
+        pane = self._ensure_calendar_pane()
+        pane.set_filters(self._calendar_filters())
+        pane.refresh()
+
+    def _ensure_calendar_pane(self) -> CalendarPane:
+        """캘린더 페이지를 처음 볼 때 달력을 만들어 목록 자리 옆에 (숨겨) 둔다."""
+        if self._calendar_pane is None:
+            pane = CalendarPane(
+                lambda days, archived: self._calendar_provider(days, archived),
+                self.target_page_name,
+                self._snippets_provider,
+                self.tag_color,
+                parent=self,
+                reminders_provider=self.reminders,
+            )
+            pane.todo_toggled.connect(self.set_done)
+            pane.todo_open.connect(self.reveal_item)
+            pane.todo_add.connect(self.add_dated)
+            pane.task_open.connect(self.task_open_requested)
+            pane.filters_changed.connect(self.calendar_filters_changed)
+            pane.hide()
+            self._middle.insertWidget(self._middle.indexOf(self.scroll) + 1, pane, 1)
+            self._calendar_pane = pane
+        return self._calendar_pane
+
+    # ==================================================
     # 페이지 (엑셀 시트처럼 독립된 목록 - manager/todo_pages, 표시는 ui/page_bar)
     # ==================================================
     def set_page(self, page_id: int):
@@ -2064,6 +2095,8 @@ class TodoPanel(QWidget):
         # 미끄러지는 중이면 가려던 자리를 남긴다
         self._scroll_pos[self._page_id] = self._smooth.value()
         self._page_id = page_id
+        if not self._fixed():
+            self._last_real_page = page_id
         self._selected.clear()
         self._anchor_id = None
         self._apply_page_mode()
@@ -2097,22 +2130,46 @@ class TodoPanel(QWidget):
 
     def _update_enter_action(self, *_):
         """글자가 있을 때만 누를 수 있고, 미완료 페이지(입력칸 꺼짐)에서는 숨긴다."""
-        self.enter_action.setVisible(not self._pending())
+        self.enter_action.setVisible(not self._fixed())
         self.enter_action.setEnabled(bool(self.input.text().strip()))
 
     def _apply_page_mode(self):
-        """미완료 페이지에서는 입력칸을 끈다 (모은 목록이라 넣을 자리가 없다).
+        """고정 페이지(미완료 / 캘린더)에서는 입력칸을 끈다 (모은 목록이라 넣을 자리가 없다).
+        캘린더 페이지는 목록 / 검색 줄 / 입력칸 대신 달력을 보인다 (열려 있던 검색 줄은 떠날 때 다시 보인다).
         포커스를 가진 입력칸을 끄면 Qt 가 다음 위젯으로 넘기며 목록을 스크롤하므로 목록으로 먼저 돌린다."""
-        pending = self._pending()
-        if pending and self.input.hasFocus():
+        fixed = self._fixed()
+        calendar = self._calendar()
+        if fixed and self.input.hasFocus():
             self.container.setFocus(Qt.OtherFocusReason)
-        self.input.setEnabled(not pending)
+        self.input.setEnabled(not fixed)
         self._update_enter_action()
         self._update_placeholder()
+        if calendar:
+            pane = self._ensure_calendar_pane()
+            if not self.filter_bar.isHidden():
+                self._search_was_open = True
+                self.filter_bar.hide()
+            focused = self.isAncestorOf(QApplication.focusWidget())
+            self.scroll.hide()
+            self.input_row.hide()
+            pane.show()
+            if focused:
+                pane.setFocus(Qt.OtherFocusReason)
+        elif self._calendar_pane is not None and not self._calendar_pane.isHidden():
+            if self._calendar_pane.isAncestorOf(QApplication.focusWidget()) or (
+                QApplication.focusWidget() is self._calendar_pane
+            ):
+                self.container.setFocus(Qt.OtherFocusReason)
+            self._calendar_pane.hide()
+            self.scroll.show()
+            self.input_row.show()
+            if getattr(self, "_search_was_open", False):
+                self._search_was_open = False
+                self.filter_bar.show()
 
     def _update_placeholder(self):
-        if self._pending():
-            text = PLACEHOLDER_PENDING
+        if self._fixed():
+            text = PLACEHOLDER_PENDING if self._pending() else PLACEHOLDER_CALENDAR
         else:  # 선택한 채로 입력하면 하위로 들어간다는 것을 보여준다
             text = PLACEHOLDER_CHILD if self._selected else PLACEHOLDER
         self.input.setPlaceholderText(text)
@@ -2171,7 +2228,7 @@ class TodoPanel(QWidget):
     def rename_page(self):
         """지금 페이지 이름 바꾸기 (태그 추가 창을 색 칸 없이 쓴다, 이름에도 스니펫이 바뀐다).
         고정 페이지 "미완료"는 바꾸지 않는다."""
-        if self._pending():
+        if self._fixed():
             return
         page = self._current_page()
         dialog = TagDialog(
@@ -2192,7 +2249,7 @@ class TodoPanel(QWidget):
 
     def move_page(self, step: int):
         """지금 페이지를 앞(-1) / 뒤(+1)로 옮긴다. (고정 페이지 "미완료"는 늘 맨 앞)"""
-        if self._pending():
+        if self._fixed():
             return
         ids = self._page_ids()
         idx = ids.index(self._page_id)
@@ -2201,7 +2258,7 @@ class TodoPanel(QWidget):
 
     def move_page_to(self, page_id: int, index: int):
         """페이지를 index 자리로 옮긴다. index 는 실제 페이지 순서 (앞/뒤로 옮기기)"""
-        if page_id == todo_pages.PENDING_ID:
+        if todo_pages.is_fixed(page_id):
             return
         ids = self._page_ids()
         order = todo_pages.moved(ids, page_id, index)
@@ -2214,7 +2271,7 @@ class TodoPanel(QWidget):
         """지금 페이지를 지운다 (마지막 한 장은 지우지 않는다). 남은 할 일은 한 묶음으로 삭제 이력에 넣어
         되돌릴 수 있게 하고(페이지가 없으니 되돌리면 그때 보던 페이지로), 앞 페이지(없으면 뒤)로 넘어간다.
         고정 페이지 "미완료"는 지우지 않는다."""
-        if len(self._pages) < 2 or self._pending():
+        if len(self._pages) < 2 or self._fixed():
             return
         page = self._current_page()
         ids = [
@@ -2249,7 +2306,7 @@ class TodoPanel(QWidget):
 
     def move_to_page(self, page_id: int):
         """우클릭 "페이지로 이동": 선택 항목을 하위와 함께 그 페이지의 최상위 맨 뒤로 옮긴다."""
-        if self._pending() or page_id not in self._page_ids():
+        if self._fixed() or page_id not in self._page_ids():
             return
         moving = set()
         for root_id in todo_tree.top_selected(self._items, self._selected_ids()):
@@ -2267,13 +2324,18 @@ class TodoPanel(QWidget):
         self.clear_selection()
         self._save_and_rebuild()
 
+    def _on_calendar_toggled(self, visible: bool):
+        """페이지 우클릭 "캘린더 페이지 표시": 위젯이 설정에 저장한 뒤 페이지 표시를 맞춘다."""
+        self.calendar_visibility_changed.emit(visible)
+        self.sync_pending_page()
+
     def _on_pending_toggled(self, visible: bool):
         """페이지 우클릭 "미완료 페이지 표시": 위젯이 설정에 저장한 뒤 페이지 표시를 맞춘다."""
         self.pending_visibility_changed.emit(visible)
         self.sync_pending_page()
 
     def sync_pending_page(self):
-        """설정(미완료 페이지 표시)이 바뀐 뒤: 숨겼는데 미완료 페이지를 보는 중이면 첫 페이지로 넘기고
+        """설정(미완료 / 캘린더 페이지 표시)이 바뀐 뒤: 숨겼는데 그 페이지를 보는 중이면 첫 페이지로 넘기고
         페이지 표시를 다시 맞춘다 (설정 가져오기에서도 부른다)."""
         if self._page_id not in self._nav_ids():
             self.set_page(self._pages[0]["id"])
@@ -2378,8 +2440,11 @@ class TodoPanel(QWidget):
 
     def _show_change(self, change: dict, side: str):
         """되돌린 / 다시 적용한 걸음의 할 일이 있는 페이지로 가서 그 할 일을 골라 보인다.
-        할 일이 모두 빠졌으면(추가를 되돌림) 그 할 일이 있던 페이지만 보여준다."""
+        할 일이 모두 빠졌으면(추가를 되돌림) 그 할 일이 있던 페이지만 보여준다.
+        캘린더 페이지를 보는 중이고 페이지 목록이 그대로면 떠나지 않는다 (바뀐 것이 달력에 바로 보인다)."""
         other = todo_undo.AFTER if side == todo_undo.BEFORE else todo_undo.BEFORE
+        if self._calendar() and change["pages_" + side] == change["pages_" + other]:
+            return
         ids = todo_undo.changed_ids(change)
         page_ids = self._page_ids()
         target = None
@@ -2405,7 +2470,7 @@ class TodoPanel(QWidget):
             for item_id in ids
             if (item := self._find(item_id)) is not None and item["page_id"] == target
         ]
-        if shown and not self._pending():
+        if shown and not self._fixed():
             for item_id in shown:
                 todo_tree.expand_ancestors(self._items, item_id)  # 접힌 상위 아래면 펴서 보이게
             self._show_items(shown)
@@ -2542,6 +2607,9 @@ class TodoPanel(QWidget):
     def contextMenuEvent(self, event):
         """우패널 메뉴. 선택하지 않은 행에서 열면 그 행만 선택하고, 빈 곳에서 열면 선택을 푼다.
         메뉴 키 / Shift+F10 은 커서 자리가 아니라 지금 행에서 연다 (show_current_menu)."""
+        if self._calendar():  # 달력의 줄 메뉴는 CalendarPane 이 띄운다
+            event.accept()
+            return
         if event.reason() == QContextMenuEvent.Keyboard:
             self.show_current_menu()
             return
@@ -2556,6 +2624,8 @@ class TodoPanel(QWidget):
         """메뉴 키: 지금 행(마지막으로 고른 행)을 보이게 하고 그 바로 아래에 메뉴를 띄운다.
         (키보드 메뉴 이벤트의 위치는 목록 가운데라 그대로 쓰면 엉뚱한 행에서 열린다)
         고른 행이 없으면 목록 왼쪽 위에 빈 곳 메뉴를 띄운다."""
+        if self._calendar():
+            return
         row = self._current_row()
         if row is not None:
             self._reveal(row, NAV_SCROLL_MARGIN)
@@ -2568,7 +2638,7 @@ class TodoPanel(QWidget):
         """row: 메뉴를 연 행 (빈 곳이면 None) - "아래에 구분선 추가" 자리"""
         t = theme.current()
         menu = QMenu(self)
-        pending = self._pending()  # 미완료 페이지: 모은 목록이라 추가 / 자리 바꾸기는 끈다
+        pending = self._fixed()  # 미완료 페이지: 모은 목록이라 추가 / 자리 바꾸기는 끈다
 
         if pending and row is not None:
             item_id = row.item["id"]
@@ -2759,7 +2829,7 @@ class TodoPanel(QWidget):
         move_menu.setIcon(menus.icon("move"))
         menu.addMenu(move_menu)
         others = [page for page in self._pages if page["id"] != self._page_id]
-        move_menu.setEnabled(bool(self._selected) and bool(others) and not self._pending())
+        move_menu.setEnabled(bool(self._selected) and bool(others) and not self._fixed())
         for page in others:
             move_menu.addAction(
                 page["name"], lambda _=False, pid=page["id"]: self.move_to_page(pid)
@@ -2779,7 +2849,7 @@ class TodoPanel(QWidget):
         item_id = row.item["id"]
         if item_id not in self._selected:
             self._select_only(item_id)
-        if self._shown_ids is not None or self._pending():
+        if self._shown_ids is not None or self._fixed():
             # 거르는 중에는 옮기지 않는다 - 숨은 형제 사이 어디에 놓일지 알 수 없다 (미완료 페이지는 자리가 없다)
             return
         self._drag_ids = todo_tree.top_selected(self._items, self._selected_ids())
@@ -3090,7 +3160,12 @@ class TodoPanel(QWidget):
         삭제(기본·고정 Delete): 선택 항목 삭제 (확인 창은 설정에 따름)
         잘라내기 / 복사 / 붙여넣기(기본·고정 Ctrl+X / C / V)
         체크(기본 Space): 선택 항목 완료 / 해제
-        단계 올리기 / 내리기(기본 < / >): 선택 항목을 한 단계 위 / 아래 레벨로 (shift_level)"""
+        단계 올리기 / 내리기(기본 < / >): 선택 항목을 한 단계 위 / 아래 레벨로 (shift_level)
+        캘린더 페이지에서는 달력이 받는다 (날 / 달 이동)."""
+        if self._calendar():
+            pane = self._ensure_calendar_pane()
+            pane.setFocus(Qt.OtherFocusReason)
+            return pane.handle_key(key, modifiers)
         action = self._nav_action(key, modifiers)
         if not action:
             return False
@@ -3169,7 +3244,7 @@ class TodoPanel(QWidget):
     def _tree_step(self, row: "TodoRow", expand: bool):
         """← / →: 접기 / 펴기는 그 자리에서 하고 None, 이동할 때는 옮겨 갈 행.
         미완료 페이지는 계층 없이 보이므로 아무것도 하지 않는다."""
-        if self._pending():
+        if self._fixed():
             return None
         item = row.item
         if todo_tree.has_children(self._items, item["id"]):
@@ -3191,7 +3266,11 @@ class TodoPanel(QWidget):
     def edit_current(self, rename_page: bool = False):
         """할 일 수정(고정 F2 / 설정 단축키, 기본 Enter): 지금 행(마지막으로 고른 행)을 그 자리에서 수정한다.
         rename_page: 고른 할 일이 없으면 지금 페이지 이름을 바꾼다 (F2 만 - Enter 로 이름 창이 뜨지 않게).
-        구분선은 고치지 않는다."""
+        구분선은 고치지 않는다. 캘린더 페이지에서는 Enter 만 그날 할 일 추가 입력칸으로 (F2 는 아무것도 안 함)."""
+        if self._calendar():
+            if not rename_page:
+                self._ensure_calendar_pane().agenda.focus_input()
+            return
         row = self._current_row()
         if row is None:
             if rename_page:
@@ -3203,7 +3282,7 @@ class TodoPanel(QWidget):
     def focus_input(self):
         """할 일 추가 단축키 / 우클릭 "추가": 입력칸으로 커서 이동 (선택은 유지 - 하위로 추가)
         미완료 페이지에서는 입력칸이 꺼져 있다."""
-        if self._pending():
+        if self._fixed():
             return
         self.input.setFocus(Qt.ShortcutFocusReason)
         self.input.end(False)

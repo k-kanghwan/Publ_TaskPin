@@ -94,6 +94,7 @@ def test_shortcuts_fill_missing_and_broken():
         "todo_page_last": "Ctrl+Shift+PgDown",
         "todo_page_new": "Ctrl+T",
         "todo_page_jump": "F5",
+        "calendar": "Ctrl+D",
         "settings": "Ctrl+,",
     }
     assert widget_config.shortcuts({"shortcuts": "깨짐"}) == (

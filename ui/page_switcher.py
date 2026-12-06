@@ -118,8 +118,8 @@ class _PageList(QWidget):
             inner = rect.adjusted(ROW_PAD_H, 0, -ROW_PAD_H, 0)
             # 알람 시계 자리는 모든 행에 비워 두어 이름이 같은 줄에서 시작하게
             if row.get("pinned"):
-                icon = painted.alarm_pixmap(
-                    t.accent, icon_size, self.devicePixelRatioF()
+                icon = painted.pin_pixmap(
+                    row.get("icon"), t.accent, icon_size, self.devicePixelRatioF()
                 )
                 painter.drawPixmap(
                     QPointF(inner.left(), rect.center().y() - icon_size / 2), icon

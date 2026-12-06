@@ -10,6 +10,9 @@ Qt 스타일시트의 border-radius 는 안티앨리어싱 없이 그려져 둥�
   위젯이 그리기 전에(Paint 이벤트 필터) 상태(마우스 올림 / 누름 / 체크 / 포커스 / 사용 불가)에 맞는 색으로 칠한다.
 - alarm_pixmap / alarm_img : 리마인더 알람 시계 아이콘 (⏰ 이모지 대신 - 강조색 등 테마 색으로 그린다)
 - enter_pixmap : 할 일 입력칸 오른쪽의 Enter(↵) 아이콘
+- calendar_pixmap : 고정 페이지 "캘린더" 칩 / 바로가기 아이콘
+- Chip : 알약 모양 체크 칩 (검색 줄 보기 칩 / 캘린더 보이기 칩)
+- IconButton : 아이콘만 있는 작은 버튼 (할 일 입력칸 왼쪽 캘린더)
 - draw_emoji_text / emoji_text_width / elide_emoji_text : 이모지만 키워 그리는 한 줄 글자 (작은 컬러 이모지는 깨짐)
 """
 
@@ -44,6 +47,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QLabel,
     QLineEdit,
+    QPushButton,
     QWidget,
 )
 
@@ -165,6 +169,76 @@ class EditableLabel(QLabel):
         painter.setBrush(Qt.NoBrush)
         painter.drawRoundedRect(
             _half_px(QRectF(self.rect())), EDITABLE_RADIUS, EDITABLE_RADIUS
+        )
+
+
+class Chip(QPushButton):
+    """알약 모양 체크 칩 (검색 줄의 보기 칩 / 캘린더 보이기 칩). 스타일시트의 border-radius 는 안티앨리어싱 없이
+    그려져 둥근 끝이 계단처럼 깨지므로 직접 그린다. 크기(글자 / 여백)만 스타일시트(QPushButton#chip)를 따른다."""
+
+    def __init__(self, text: str, parent=None):
+        super().__init__(text, parent)
+        self.setObjectName("chip")
+        self.setCheckable(True)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_Hover, True)
+
+    def paintEvent(self, event):
+        t = theme.current()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        rect = _half_px(QRectF(self.rect()))
+        radius = rect.height() / 2
+        hover = self.underMouse()
+        if self.isChecked():
+            painter.setPen(QPen(QColor(t.accent), 1))
+            painter.setBrush(QColor(t.accent))
+            text_color = t.on_accent
+        else:
+            painter.setPen(QPen(t.overlay_color(90 if hover else 40), 1))
+            painter.setBrush(Qt.NoBrush)
+            text_color = t.text_main if hover else t.text_sub
+        painter.drawRoundedRect(rect, radius, radius)
+        painter.setPen(QColor(text_color))
+        painter.setFont(self.font())
+        painter.drawText(self.rect(), Qt.AlignCenter, self.text())
+
+
+class IconButton(QPushButton):
+    """아이콘만 있는 작은 버튼 (위젯 할 일 입력칸 왼쪽의 캘린더). icon_fn(색, 크기, 배율) -> QPixmap 을 그릴 때마다
+    불러 테마 색을 따른다. 평소 흐린 글자색, 마우스를 올리면 둥근 덧칠 배경 + 강조색 아이콘. 포커스는 받지 않는다."""
+
+    def __init__(self, icon_fn, icon_size: int = 14, parent=None):
+        super().__init__(parent)
+        self._icon_fn = icon_fn
+        self._icon_size = icon_size
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_Hover, True)
+
+    def set_icon_size(self, size: int):
+        if size != self._icon_size:
+            self._icon_size = size
+            self.update()
+
+    def paintEvent(self, event):
+        t = theme.current()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        active = self.isEnabled() and (self.isDown() or self.underMouse())
+        if active:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(t.overlay_color(46 if self.isDown() else 26))
+            painter.drawRoundedRect(QRectF(self.rect()), 6, 6)
+        if not self.isEnabled():
+            painter.setOpacity(0.5)
+        size = self._icon_size
+        icon = self._icon_fn(
+            t.accent if active else t.text_sub, size, self.devicePixelRatioF()
+        )
+        painter.drawPixmap(
+            QPointF((self.width() - size) / 2, (self.height() - size) / 2), icon
         )
 
 
@@ -474,6 +548,44 @@ def alarm_img(color: str, size: int, ratio: float = 1.0) -> str:
         uri = "data:image/png;base64," + bytes(data.toBase64()).decode("ascii")
         _ALARM_URIS[key] = uri
     return f'<img src="{uri}" width="{size}" height="{size}">'
+
+
+def calendar_pixmap(color: str, size: int, ratio: float = 1.0) -> QPixmap:
+    """달력: 둥근 네모 + 윗줄(머리) + 위로 솟은 고리 두 개 + 날짜 점 넷. 선 하나 색으로 그린다 (alarm_pixmap 과 같은 굵기).
+    ratio: 화면 배율 (그 배율의 실제 픽셀로 그려 흐리거나 깨지지 않게)"""
+    n = float(size)
+    pixmap = QPixmap(max(1, round(n * ratio)), max(1, round(n * ratio)))
+    pixmap.setDevicePixelRatio(ratio)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    color = QColor(color)
+    pen = QPen(color, max(1.2, n * 0.11))
+    pen.setCapStyle(Qt.RoundCap)
+    pen.setJoinStyle(Qt.RoundJoin)
+    painter.setPen(pen)
+    painter.setBrush(Qt.NoBrush)
+
+    body = QRectF(n * 0.14, n * 0.2, n * 0.72, n * 0.66)
+    painter.drawRoundedRect(body, n * 0.12, n * 0.12)
+    head = body.top() + n * 0.2
+    painter.drawLine(QPointF(body.left(), head), QPointF(body.right(), head))
+    for x in (0.34, 0.66):  # 고리
+        painter.drawLine(QPointF(n * x, n * 0.1), QPointF(n * x, n * 0.28))
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(color)
+    dot = max(0.8, n * 0.065)
+    for x in (0.38, 0.62):  # 날짜 점
+        for y in (0.56, 0.72):
+            painter.drawEllipse(QPointF(n * x, n * y), dot, dot)
+    painter.end()
+    return pixmap
+
+
+def pin_pixmap(kind, color: str, size: int, ratio: float = 1.0) -> QPixmap:
+    """고정 페이지 아이콘 (page["icon"]): "calendar" 면 달력, 아니면 알람 시계("미완료")"""
+    draw = calendar_pixmap if kind == "calendar" else alarm_pixmap
+    return draw(color, size, ratio)
 
 
 # ==================================================

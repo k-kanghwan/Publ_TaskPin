@@ -168,3 +168,33 @@ def test_history_skips_broken_rows(temp_db):
             "INSERT INTO tasks (title, start_at, end_at, created_at) VALUES ('bad', 'x', 'y', 'z')"
         )
     assert [e.title for e in task_store.history(10)] == ["ok"]
+
+
+def test_between_reads_range_with_results(temp_db):
+    old = task_store.register("old", "", dt("2026-11-30 09:00"), dt("2026-11-30 10:00"))
+    done = task_store.register("done", "d", dt("2026-12-01 09:00"), dt("2026-12-01 10:00"))
+    task_store.clear(done.id, task_store.COMPLETED)
+    released = task_store.register("rel", "", dt("2026-12-02 09:00"), dt("2026-12-02 10:00"))
+    task_store.clear(released.id, task_store.RELEASED)
+    expired = task_store.register("exp", "", dt("2026-12-03 09:00"), dt("2026-12-03 10:00"))
+    running = task_store.register("run", "", dt("2026-12-08 09:00"), dt("2026-12-08 10:00"))
+    after = task_store.register("next", "", dt("2026-12-09 00:00"), dt("2026-12-09 01:00"))
+
+    start, end = dt("2026-12-01 00:00"), dt("2026-12-09 00:00")
+    entries = task_store.between(start, end, current_id=running.id)
+    assert [e.title for e in entries] == ["done", "rel", "exp", "run"]
+    assert [e.result for e in entries] == [
+        task_store.COMPLETED,
+        task_store.RELEASED,
+        task_store.EXPIRED,
+        task_store.RUNNING,
+    ]
+    assert entries[0].detail == "d"
+    assert old.id not in {e.id for e in entries} and after.id not in {e.id for e in entries}
+    assert expired.id == entries[2].id
+
+
+def test_history_still_marks_uncleared_as_expired(temp_db):
+    task = task_store.register("t", "", dt("2026-12-01 09:00"), dt("2026-12-01 10:00"))
+    assert task_store.history(5)[0].result == task_store.EXPIRED
+    assert task_store.history(5, exclude_id=task.id) == []

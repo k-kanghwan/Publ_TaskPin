@@ -275,7 +275,11 @@ def test_seed_profile_has_task_history(debug_dir):
     current = task_store.latest()
     assert current.title == debug_seed.SEED_TASK  # 진행 중인 Task 가 가장 최근
     entries = task_store.history(100, exclude_id=current.id)
-    assert len(entries) == len(debug_seed.HISTORY_TASKS) + debug_seed.HISTORY_FILLER
+    assert len(entries) == (
+        len(debug_seed.HISTORY_TASKS)
+        + debug_seed.HISTORY_FILLER
+        + len(debug_seed.CALENDAR_TASKS)
+    )
     assert [e.start_at for e in entries] == sorted((e.start_at for e in entries), reverse=True)
     assert {e.result for e in entries} == {
         task_store.COMPLETED,
@@ -377,8 +381,7 @@ def test_refuses_real_data_dir(tmp_path, monkeypatch):
 def test_v0132_page_first_with_important_examples(debug_dir):
     debug_seed.fresh(NOW)
     _open(debug_seed.SEED_PROFILE)
-    assert PAGE_NAMES[0] == debug_seed.V0132_PAGE
-    assert todo_pages.last_page() == todo_pages.load()[1]["id"]  # 이 페이지가 처음 열린다
+    assert PAGE_NAMES[1] == debug_seed.V0132_PAGE  # 캘린더 페이지 다음
     items = _page_items(debug_seed.V0132_PAGE)
     check = next(i for i in items if i["text"] == debug_seed.CHECK_TITLE)
     sections = [i["text"] for i in items if i["parent_id"] == check["id"]]
@@ -394,3 +397,46 @@ def test_v0132_page_first_with_important_examples(debug_dir):
     assert any(todo_store.parse_reminder(i["text"]) for i in important)
     assert any(i["parent_id"] for i in important)  # 하위 중요 항목
     assert sum(1 for i in items if i["done"] and "정리 시험" in i["text"]) == 2
+
+
+def test_calendar_page_first_with_spread_examples(debug_dir):
+    debug_seed.fresh(NOW)
+    _open(debug_seed.SEED_PROFILE)
+    assert PAGE_NAMES[0] == debug_seed.CALENDAR_PAGE
+    assert todo_pages.last_page() == todo_pages.load()[1]["id"]  # 이 페이지가 처음 열린다
+    items = _page_items(debug_seed.CALENDAR_PAGE)
+    check = next(i for i in items if i["text"] == debug_seed.CHECK_TITLE)
+    sections = [i["text"] for i in items if i["parent_id"] == check["id"]]
+    assert [s[:2] for s in sections] == ["a.", "b.", "공통"]
+    steps_a = [i["text"] for i in items if i["parent_id"] == next(
+        i["id"] for i in items if i["text"].startswith("a.")
+    )]
+    # v0.1.39: 이어지는 스크롤 / 입력칸 캘린더 버튼 / 페이지 필터 / 추가할 페이지, v0.1.40: (@ 피커 / 칸은 항목명만
+    for word in ("이어짐", "입력칸 왼쪽 캘린더 버튼", "페이지 필터", "추가할 페이지", "리마인더 피커가 고른 날", "칸마다 항목명만"):
+        assert any(word in step for step in steps_a), word
+    dated = [i for i in items if todo_store.due_at(i) is not None]
+    days = {todo_store.due_at(i).date() for i in dated}
+    assert len(days) >= 6  # 여러 날에 흩어 둠
+    busiest = max(sum(1 for i in dated if todo_store.due_at(i).date() == d) for d in days)
+    assert busiest >= 7  # +N 시험
+    now = NOW.astimezone()
+    # 시작하자마자 알림이 뜨지 않게 - 지난 날짜는 알린 것으로
+    assert not any(todo_store.is_due(i, now) for i in dated)
+    assert any(i["done"] for i in dated)
+    assert any(i["snooze_until"] for i in dated)
+    assert any(i["parent_id"] and todo_store.due_at(i) for i in items)
+    assert any(todo_store.is_separator(i["text"]) for i in items)
+    archived = [i for i in todo_store.load_archived() if "보관" in i["text"]]
+    assert any(todo_store.due_at(i) for i in archived)
+
+
+def test_calendar_tasks_spread_and_overlap(debug_dir):
+    debug_seed.fresh(NOW)
+    _open(debug_seed.SEED_PROFILE)
+    start = (NOW - timedelta(days=40)).astimezone()
+    entries = task_store.between(start, NOW.astimezone())
+    titles = {e.title for e in entries}
+    assert {t for *_, t, _r, _d in debug_seed.CALENDAR_TASKS} <= titles
+    a = next(e for e in entries if e.title.startswith("🧪 겹친 업무 A"))
+    b = next(e for e in entries if e.title.startswith("🧪 겹친 업무 B"))
+    assert a.start_at < b.start_at < a.end_at  # 주간 보기에서 칸을 나눔

@@ -7,6 +7,8 @@
 
 맨 앞에는 DB 에 없는 고정 페이지 "미완료"(PENDING_ID)를 보여준다 - 모든 페이지에서 날짜(리마인더)가 있고
 아직 하지 않은 할 일을 시각 순으로 모은다 (todo_filter.pending, TodoPanel). 이름 바꾸기 / 옮기기 / 삭제는 없다.
+그 다음 고정 페이지 "캘린더"(CALENDAR_ID)는 목록 대신 달력을 보여준다 (manager/calendar_data, TodoPanel).
+두 고정 페이지(is_fixed)에는 할 일을 넣을 자리가 없다.
 """
 
 import re
@@ -20,7 +22,12 @@ NAME_MAX = 20
 PENDING_ID = -1
 PENDING_NAME = "미완료"
 PENDING_TIP = "모든 페이지에서 날짜가 있고 아직 하지 않은 할 일"
+# 고정 페이지 "캘린더" (미완료 다음) - 날짜가 있는 할 일과 Task 기록을 달력으로 (TodoPanel 의 CalendarPane)
+CALENDAR_ID = -2
+CALENDAR_NAME = "캘린더"
+CALENDAR_TIP = "날짜가 있는 할 일과 Task 기록을 달력으로"
 LAST_PAGE_KEY = "todo_page"  # db meta: 마지막으로 본 페이지 id (미완료 페이지 포함)
+CALENDAR_FILTER_KEY = "calendar_page"  # db meta: 캘린더 창의 페이지 필터 (없으면 전체)
 _NUMBERED_RE = re.compile(rf"{NAME_PREFIX} (\d+)")
 
 
@@ -55,9 +62,45 @@ def set_last_page(page_id: int) -> None:
     db.set_meta(LAST_PAGE_KEY, str(page_id))
 
 
+def calendar_filter():
+    """이 DB(프로필)에서 캘린더 창의 페이지 필터 페이지 id. 전체 / 없음 / 깨졌으면 None"""
+    value = db.get_meta(CALENDAR_FILTER_KEY)
+    try:
+        return int(value) if value else None
+    except ValueError:
+        return None
+
+
+def set_calendar_filter(page_id) -> None:
+    """캘린더 창의 페이지 필터를 기억한다 (None = 전체). 페이지 id 는 DB 마다 다르므로 프로필 DB 에 둔다"""
+    db.set_meta(CALENDAR_FILTER_KEY, None if page_id is None else str(page_id))
+
+
 def pending_page() -> dict:
     """페이지 표시 / 넘기기 목록 맨 앞에 붙이는 고정 페이지 (pinned: 끌기 / 이름 바꾸기 / 삭제 없음)"""
-    return {"id": PENDING_ID, "name": PENDING_NAME, "pinned": True, "tip": PENDING_TIP}
+    return {
+        "id": PENDING_ID,
+        "name": PENDING_NAME,
+        "pinned": True,
+        "icon": "alarm",
+        "tip": PENDING_TIP,
+    }
+
+
+def calendar_page() -> dict:
+    """미완료 다음에 붙이는 고정 페이지 "캘린더" (목록 대신 달력 - 끌기 / 이름 바꾸기 / 삭제 없음)"""
+    return {
+        "id": CALENDAR_ID,
+        "name": CALENDAR_NAME,
+        "pinned": True,
+        "icon": "calendar",
+        "tip": CALENDAR_TIP,
+    }
+
+
+def is_fixed(page_id) -> bool:
+    """DB 에 없는 고정 페이지(미완료 / 캘린더)인지 - 할 일을 넣을 자리가 없다"""
+    return isinstance(page_id, int) and page_id < 0
 
 
 def clean_name(name: str, fallback: str) -> str:
