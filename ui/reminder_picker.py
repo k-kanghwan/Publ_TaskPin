@@ -26,13 +26,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from manager import todo_store
 from ui import painted, theme
+from ui.text_input import PreeditLineEdit, expand_snippet_later, py_cursor, utf16_pos
 
 TIME_STEP_MIN = 15
 DEFAULT_TIME = "09:00"
 WEEKDAYS = ("일", "월", "화", "수", "목", "금", "토")
 SUNDAY_COLOR = "#e57373"
 SATURDAY_COLOR = "#64b5f6"
+TRIGGER = "(@"  # 입력칸에서 이 글자를 치면 피커를 띄운다
 MAX_LISTED = 4  # 선택일 리마인더 목록 최대 표시 수
 
 
@@ -342,3 +345,80 @@ class ReminderPicker(QFrame):
         self.move(x, max(y, area.top()))
         self.show()
         self.setFocus()
+
+
+class TodoInput(PreeditLineEdit):
+    """`(@` 를 감지해 리마인더 피커를 띄우고, 스니펫 트리거를 문구로 바꾸는 입력창 (위젯 할 일 입력 / 행 수정칸,
+    캘린더 그날 추가 입력칸). Enter 는 창 단축키보다 먼저 받는다 (할 일 수정 단축키를 Enter 로 바꿔도
+    추가 / 수정이 되게 - LineEdit). full_text() 는 조합 중인 한글까지 (PreeditLineEdit)"""
+
+    escaped = Signal()
+    focus_lost = Signal()
+
+    def __init__(
+        self, reminders_provider, snippets_provider, parent=None, default_provider=None
+    ):
+        """reminders_provider: () -> [(datetime, 본문)]  (피커에 보여줄 기존 리마인더)
+        snippets_provider: () -> {트리거: 문구}
+        default_provider: () -> datetime | None  (토큰이 없을 때 피커가 시작할 시각 - 캘린더의 고른 날,
+        없으면 다음 15분)"""
+        super().__init__(parent)
+        self._reminders_provider = reminders_provider
+        self._snippets_provider = snippets_provider
+        self._default_provider = default_provider
+        self._picker = None
+        self._trigger_pos = 0
+        self.textEdited.connect(self._on_text_edited)
+
+    @property
+    def picker_open(self) -> bool:
+        return self._picker is not None
+
+    def _on_text_edited(self, text: str):
+        pos = py_cursor(self)
+        if pos >= len(TRIGGER) and text[pos - len(TRIGGER) : pos] == TRIGGER:
+            self.open_picker(pos)
+        else:
+            expand_snippet_later(self, self._snippets_provider)
+
+    def open_picker(self, trigger_pos: int):
+        self._trigger_pos = trigger_pos
+        text = self.text()
+        # 이미 토큰이 있으면(수정 중) 그 시각으로 시작
+        existing = todo_store.parse_reminder(
+            text[: trigger_pos - len(TRIGGER)] + text[trigger_pos:]
+        )
+        if existing is None and self._default_provider is not None:
+            existing = self._default_provider()
+        self._picker = ReminderPicker(existing, self._reminders_provider(), self)
+        self._picker.picked.connect(self._insert_token)
+        self._picker.closed.connect(self._on_picker_closed)
+        self._picker.popup_for(self)
+
+    def _insert_token(self, dt: datetime):
+        text = self.text()
+        # 토큰은 항목당 하나만 - 기존 토큰은 지우고 `(@` 자리에 새 토큰을 넣는다
+        left = todo_store.REMINDER_RE.sub("", text[: self._trigger_pos - len(TRIGGER)])
+        right = todo_store.REMINDER_RE.sub("", text[self._trigger_pos :])
+        token = todo_store.format_token(dt)
+        if right and not right.startswith(" "):
+            token += " "
+        self.setText(left + token + right)
+        self.setCursorPosition(utf16_pos(self.text(), len(left) + len(token)))
+
+    def _on_picker_closed(self):
+        self._picker = None
+        self.activateWindow()
+        self.setFocus()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            self.escaped.emit()
+            return
+        super().keyPressEvent(event)
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        # 피커로 포커스가 넘어간 경우는 수정 중으로 본다
+        if not self.picker_open:
+            self.focus_lost.emit()

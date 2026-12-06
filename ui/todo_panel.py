@@ -119,19 +119,12 @@ from ui.confirm_dialog import ConfirmDialog
 from ui.page_bar import PageBar
 from ui.page_switcher import PageSwitcher
 from ui.painted import CheckBox
-from ui.reminder_picker import ReminderPicker
+from ui.reminder_picker import TodoInput
 from ui.smooth_scroll import SmoothScroll
 from ui.tag_dialog import TagDialog
-from ui.text_input import (
-    LineEdit,
-    PreeditLineEdit,
-    expand_snippet_later,
-    py_cursor,
-    utf16_pos,
-)
+from ui.text_input import PreeditLineEdit
 from ui.theme import px
 
-TRIGGER = "(@"
 ROW_HOVER_ALPHA = 24  # 마우스를 올린 행 배경 (테마의 덧칠 색)
 ROW_RADIUS = 4
 SELECTED_BORDER = 2.0  # 선택한 행(이어진 행은 묶어서)의 강조색 테두리 두께(px)
@@ -311,75 +304,6 @@ def _panel_style(t: theme.Theme) -> str:
         padding: 2px 8px;
     }}
 """
-
-
-class TodoInput(LineEdit):
-    """`(@` 를 감지해 리마인더 피커를 띄우고, 스니펫 트리거를 문구로 바꾸는 입력창.
-    Enter 는 창 단축키보다 먼저 받는다 (할 일 수정 단축키를 Enter 로 바꿔도 추가 / 수정이 되게 - LineEdit)"""
-
-    escaped = Signal()
-    focus_lost = Signal()
-
-    def __init__(self, reminders_provider, snippets_provider, parent=None):
-        """reminders_provider: () -> [(datetime, 본문)]  (피커에 보여줄 기존 리마인더)
-        snippets_provider: () -> {트리거: 문구}"""
-        super().__init__(parent)
-        self._reminders_provider = reminders_provider
-        self._snippets_provider = snippets_provider
-        self._picker = None
-        self._trigger_pos = 0
-        self.textEdited.connect(self._on_text_edited)
-
-    @property
-    def picker_open(self) -> bool:
-        return self._picker is not None
-
-    def _on_text_edited(self, text: str):
-        pos = py_cursor(self)
-        if pos >= len(TRIGGER) and text[pos - len(TRIGGER) : pos] == TRIGGER:
-            self.open_picker(pos)
-        else:
-            expand_snippet_later(self, self._snippets_provider)
-
-    def open_picker(self, trigger_pos: int):
-        self._trigger_pos = trigger_pos
-        text = self.text()
-        # 이미 토큰이 있으면(수정 중) 그 시각으로 시작
-        existing = todo_store.parse_reminder(
-            text[: trigger_pos - len(TRIGGER)] + text[trigger_pos:]
-        )
-        self._picker = ReminderPicker(existing, self._reminders_provider(), self)
-        self._picker.picked.connect(self._insert_token)
-        self._picker.closed.connect(self._on_picker_closed)
-        self._picker.popup_for(self)
-
-    def _insert_token(self, dt: datetime):
-        text = self.text()
-        # 토큰은 항목당 하나만 - 기존 토큰은 지우고 `(@` 자리에 새 토큰을 넣는다
-        left = todo_store.REMINDER_RE.sub("", text[: self._trigger_pos - len(TRIGGER)])
-        right = todo_store.REMINDER_RE.sub("", text[self._trigger_pos :])
-        token = todo_store.format_token(dt)
-        if right and not right.startswith(" "):
-            token += " "
-        self.setText(left + token + right)
-        self.setCursorPosition(utf16_pos(self.text(), len(left) + len(token)))
-
-    def _on_picker_closed(self):
-        self._picker = None
-        self.activateWindow()
-        self.setFocus()
-
-    def keyPressEvent(self, event):
-        if event.key() == Qt.Key_Escape:
-            self.escaped.emit()
-            return
-        super().keyPressEvent(event)
-
-    def focusOutEvent(self, event):
-        super().focusOutEvent(event)
-        # 피커로 포커스가 넘어간 경우는 수정 중으로 본다
-        if not self.picker_open:
-            self.focus_lost.emit()
 
 
 class _SearchEdit(PreeditLineEdit):
@@ -2147,6 +2071,7 @@ class TodoPanel(QWidget):
                 self._snippets_provider,
                 self.tag_color,
                 parent=self,
+                reminders_provider=self.reminders,
             )
             pane.todo_toggled.connect(self.set_done)
             pane.todo_open.connect(self.reveal_item)
