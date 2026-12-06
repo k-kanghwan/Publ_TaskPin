@@ -381,7 +381,7 @@ def test_refuses_real_data_dir(tmp_path, monkeypatch):
 def test_v0132_page_first_with_important_examples(debug_dir):
     debug_seed.fresh(NOW)
     _open(debug_seed.SEED_PROFILE)
-    assert PAGE_NAMES[1] == debug_seed.V0132_PAGE  # 캘린더 페이지 다음
+    assert PAGE_NAMES[2] == debug_seed.V0132_PAGE  # 캘린더 페이지 다음
     items = _page_items(debug_seed.V0132_PAGE)
     check = next(i for i in items if i["text"] == debug_seed.CHECK_TITLE)
     sections = [i["text"] for i in items if i["parent_id"] == check["id"]]
@@ -399,11 +399,26 @@ def test_v0132_page_first_with_important_examples(debug_dir):
     assert sum(1 for i in items if i["done"] and "정리 시험" in i["text"]) == 2
 
 
+def test_help_page_first_with_checklist(debug_dir):
+    """v0.1.44 도움말 묶음: 맨 앞(처음 열림), 진입점 · 정보 창 · 문구 · 사이트 체크리스트, 정리 시험 완료 항목"""
+    debug_seed.fresh(NOW)
+    _open(debug_seed.SEED_PROFILE)
+    assert PAGE_NAMES[0] == debug_seed.HELP_PAGE
+    assert todo_pages.last_page() == todo_pages.load()[1]["id"]  # 이 페이지가 처음 열린다
+    items = _page_items(debug_seed.HELP_PAGE)
+    check = next(i for i in items if i["text"] == debug_seed.CHECK_TITLE)
+    sections = [i["text"] for i in items if i["parent_id"] == check["id"]]
+    assert [s[:2] for s in sections] == ["1.", "2.", "3.", "4."]
+    steps = [i["text"] for i in items if i["parent_id"] not in (None, check["id"])]
+    for word in ("F1", "정보", "build_docs", "단축키와 겹칩니다", "Ctrl+Z"):
+        assert any(word in step for step in steps), word
+    assert sum(1 for i in items if i["done"] and "정리 시험" in i["text"]) == 2
+
+
 def test_calendar_page_first_with_spread_examples(debug_dir):
     debug_seed.fresh(NOW)
     _open(debug_seed.SEED_PROFILE)
-    assert PAGE_NAMES[0] == debug_seed.CALENDAR_PAGE
-    assert todo_pages.last_page() == todo_pages.load()[1]["id"]  # 이 페이지가 처음 열린다
+    assert PAGE_NAMES[1] == debug_seed.CALENDAR_PAGE  # 도움말 묶음 다음
     items = _page_items(debug_seed.CALENDAR_PAGE)
     check = next(i for i in items if i["text"] == debug_seed.CHECK_TITLE)
     sections = [i["text"] for i in items if i["parent_id"] == check["id"]]
