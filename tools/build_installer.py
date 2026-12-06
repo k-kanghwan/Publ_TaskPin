@@ -1,10 +1,12 @@
-"""설치본 한 번에 만들기: Nuitka 빌드 -> ISCC 컴파일 -> dist 결과 확인
+"""설치본 한 번에 만들기: 도움말 빌드 -> Nuitka 빌드 -> ISCC 컴파일 -> dist 결과 확인
 
     python tools/build_installer.py
 
 - Nuitka 옵션은 TaskPin.py 의 # nuitka-project: 주석에 모두 있으므로 인자를 더 주지 않는다.
 - ISCC.exe 는 PATH 에 없으므로 Inno Setup 6 의 사용자/관리자 설치 경로에서 찾는다.
   Nuitka 를 몇 분 돌린 뒤 실패하지 않도록 빌드 전에 먼저 확인한다.
+- 도움말(docs/ -> build/help, tools/build_docs.py)을 먼저 --strict 로 만든다. Nuitka 가 그 폴더를
+  설치 폴더의 help/ 로 넣는다 (TaskPin.py 의 --include-data-dir).
 - 결과: dist/TaskPin-<버전>-setup.exe (버전은 version.py 의 VERSION)
 """
 
@@ -20,6 +22,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAIN = "TaskPin.py"
 ISS = os.path.join("installer", "TaskPin.iss")
 DIST_EXE = os.path.join(ROOT, "build", "TaskPin.dist", "Task알림.exe")
+HELP_INDEX = os.path.join(ROOT, "build", "help", "ko", "index.html")
 
 
 def log(msg: str):
@@ -66,6 +69,10 @@ def main():
 
     if importlib.util.find_spec("nuitka") is None:
         fail("nuitka 가 없습니다. pip install -r requirements-dev.txt 를 먼저 실행하세요.")
+    if importlib.util.find_spec("material") is None:
+        fail(
+            "mkdocs-material 이 없습니다. pip install -r requirements-dev.txt 를 먼저 실행하세요."
+        )
     iscc = find_iscc()
     if iscc is None:
         fail(
@@ -74,12 +81,17 @@ def main():
         )
     log(f"버전 {version}, ISCC: {iscc}")
 
-    log(f"[1/2] Nuitka 빌드: {MAIN}")
+    log("[1/3] 도움말 빌드: docs -> build/help")
+    run([sys.executable, os.path.join("tools", "build_docs.py"), "--strict"])
+    if not os.path.isfile(HELP_INDEX):
+        fail(f"도움말 빌드 결과가 없습니다: {HELP_INDEX}")
+
+    log(f"[2/3] Nuitka 빌드: {MAIN}")
     run([sys.executable, "-m", "nuitka", MAIN])
     if not os.path.isfile(DIST_EXE):
         fail(f"빌드 결과가 없습니다: {DIST_EXE}")
 
-    log(f"[2/2] 설치본 컴파일: {ISS}")
+    log(f"[3/3] 설치본 컴파일: {ISS}")
     run([iscc, ISS])
 
     setup = os.path.join(ROOT, "dist", f"TaskPin-{version}-setup.exe")

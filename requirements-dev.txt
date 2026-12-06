@@ -2,3 +2,6 @@
 pytest>=8
 nuitka>=2.5
 watchfiles>=1.0
+# 사용자 도움말 (tools/build_docs.py) - Material 9.x 는 MkDocs 2.0 과 맞지 않아 1.x 로 고정
+mkdocs>=1.6,<2
+mkdocs-material==9.7.2
