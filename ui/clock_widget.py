@@ -440,6 +440,9 @@ class ClockWidget(QWidget):
     task_edit_requested = Signal()  # [수정]
     task_clear_requested = Signal()  # [완료]
     settings_requested = Signal()
+    # 도움말 (주제 = manager/help.TOPICS 의 키) / 정보 창 - TaskPinApp 이 연다
+    help_requested = Signal(str)
+    about_requested = Signal()
     calendar_requested = Signal()  # 좌패널 우클릭 "캘린더" / 단축키 - TaskPinApp 이 캘린더 창을 띄운다
     quit_requested = Signal()
     visibility_changed = Signal(bool)
@@ -1347,6 +1350,7 @@ class ClockWidget(QWidget):
             "todo_redo": self.todo_panel.redo,
             "calendar": self.calendar_requested.emit,
             "settings": self.settings_requested.emit,
+            "help": lambda: self.help_requested.emit(self.help_topic()),
         }
         for action, keys in mapping.items():
             sequence = QKeySequence(keys, QKeySequence.PortableText)
@@ -1542,6 +1546,10 @@ class ClockWidget(QWidget):
     # ==================================================
     # 우클릭 컨텍스트 메뉴
     # ==================================================
+    def help_topic(self) -> str:
+        """지금 화면에 맞는 도움말 주제 (manager/help.TOPICS)"""
+        return self.todo_panel.help_topic()
+
     def contextMenuEvent(self, event):
         """좌패널(Task) 메뉴. TODO 목록 위에서는 TodoPanel 이 자기 메뉴를 띄운다.
         포커스 위젯이 없을 때 누른 메뉴 키는 고른 할 일이 있으면 그 할 일의 메뉴를 띄운다
@@ -1578,7 +1586,7 @@ class ClockWidget(QWidget):
         act_top.setChecked(self._cfg_on_top())
         act_top.toggled.connect(self.set_always_on_top)
 
-        act_auto = menu.addAction(menus.icon("startup"), "윈도우 시작 시 실행")
+        act_auto = menu.addAction(menus.icon("startup"), "Windows 시작 시 실행")
         act_auto.setCheckable(True)
         act_auto.setChecked(os_win.is_autostart_enabled())
         act_auto.toggled.connect(self._on_autostart_toggled)
@@ -1592,6 +1600,12 @@ class ClockWidget(QWidget):
             menu.addMenu(sub)
         menu.addAction(menus.icon("calendar"), "캘린더", self.calendar_requested.emit)
         menu.addAction(menus.icon("settings"), "설정", self.settings_requested.emit)
+        menu.addAction(
+            menus.icon("help"),
+            "도움말",
+            lambda: self.help_requested.emit(self.help_topic()),
+        )
+        menu.addAction(menus.icon("info"), "정보", self.about_requested.emit)
         menu.addAction(menus.icon("hide"), "위젯 숨기기", self.hide_widget)
         menu.addSeparator()
         menu.addAction(menus.icon("power"), "프로그램 종료", self.quit_requested.emit)
@@ -1663,7 +1677,7 @@ class ClockWidget(QWidget):
         try:
             path, _ = QFileDialog.getSaveFileName(
                 self,
-                "TODO 내보내기",
+                "할 일 내보내기",
                 os.path.normpath(
                     os.path.join(
                         folder, todo_export.default_filename(kind, now, page_name)
@@ -1678,7 +1692,7 @@ class ClockWidget(QWidget):
                     f.write(text)
             except OSError as e:
                 QMessageBox.warning(
-                    self, "TODO 내보내기", f"파일을 저장하지 못했습니다.\n{e}"
+                    self, "할 일 내보내기", f"파일을 저장하지 못했습니다.\n{e}"
                 )
                 return
         finally:
@@ -1690,7 +1704,7 @@ class ClockWidget(QWidget):
         """우패널 "가져오기": Markdown 체크리스트 파일을 새 페이지의 할 일로 넣는다 (지금 페이지는 그대로).
         mode: todo_import.SINGLE 한 페이지로 / SECTIONS ## 섹션마다 페이지로.
         시작 폴더는 내보내기와 같은 마지막 폴더(cfg export_dir). 파일 창 / 확인 창이 떠 있는 동안은 위에 둔다."""
-        title = "TODO 가져오기"
+        title = "할 일 가져오기"
         folder = self._cfg.get("export_dir") or QStandardPaths.writableLocation(
             QStandardPaths.DocumentsLocation
         )
@@ -1718,7 +1732,7 @@ class ClockWidget(QWidget):
                 QMessageBox.information(
                     self,
                     title,
-                    "가져올 할 일이 없습니다.\n'- [ ] 할 일' 같은 목록 줄을 할 일로 가져옵니다.",
+                    "가져올 할 일이 없습니다.\n'- [ ] 할 일'처럼 목록으로 적은 줄만 할 일로 가져옵니다.",
                 )
                 return
             count = sum(len(page["items"]) for page in pages)

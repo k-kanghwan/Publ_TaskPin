@@ -111,6 +111,14 @@ TABS = [
     ("▤", "Pages"),
     ("▦", "Application"),
 ]
+# 탭마다 사이드바 "도움말"이 여는 주제 (manager/help.TOPICS, TABS 순서)
+TAB_HELP_TOPICS = (
+    "settings-shortcuts",
+    "settings-snippets",
+    "settings-appearance",
+    "settings-pages",
+    "settings-application",
+)
 
 # (동작, 이름, 보조설명) - 동작 키는 widget_config.DEFAULT_SHORTCUTS 와 같다
 SHORTCUT_MAX_KEYS = 2  # 이어 누르는 키 수 (gg)
@@ -122,7 +130,7 @@ SHORTCUT_GROUPS = [
             (
                 "task_register",
                 "Task 등록/해제",
-                "Task가 없으면 등록, 진행 중이면 해제합니다",
+                "Task가 없으면 등록하고, 진행 중이면 해제합니다",
             ),
             ("task_edit", "Task 수정", "진행 중인 Task를 수정합니다"),
             ("task_clear", "Task 완료", "진행 중인 Task를 완료합니다"),
@@ -131,47 +139,47 @@ SHORTCUT_GROUPS = [
     (
         "편집",
         [
-            ("todo_focus", "할 일 추가", "할 일 입력칸으로 커서 이동"),
-            ("todo_edit", "할 일 수정", "선택한 할 일을 수정합니다 (F2 도 됩니다)"),
+            ("todo_focus", "할 일 추가", "할 일 입력칸으로 이동합니다"),
+            ("todo_edit", "할 일 수정", "선택한 할 일을 수정합니다 (F2도 됩니다)"),
             (
                 "todo_undo",
                 "되돌리기",
-                "할 일 · 페이지 변경을 되돌립니다 (Ctrl+Z 도 됩니다, 입력칸 안에서는 글자 되돌리기)",
+                "할 일 · 페이지 변경을 되돌립니다 (Ctrl+Z도 됩니다. 입력칸 안에서는 입력한 글자를 되돌립니다)",
             ),
             (
                 "todo_redo",
                 "다시 실행",
-                "되돌린 것을 다시 적용합니다 (Ctrl+Y · Ctrl+Shift+Z 도 됩니다)",
+                "되돌린 변경을 다시 적용합니다 (Ctrl+Y, Ctrl+Shift+Z도 됩니다)",
             ),
-            ("todo_check", "할 일 체크", "선택한 할 일을 완료 / 해제합니다"),
-            ("todo_outdent", "단계 올리기", "선택한 할 일을 상위 바로 뒤로 올립니다"),
+            ("todo_check", "할 일 체크", "선택한 할 일을 완료하거나 완료를 해제합니다"),
+            ("todo_outdent", "단계 올리기", "선택한 할 일을 한 단계 올려 상위 할 일 바로 뒤에 둡니다"),
             ("todo_indent", "단계 내리기", "선택한 할 일을 바로 위 할 일의 하위로 내립니다"),
-            ("todo_delete", "할 일 삭제", "선택한 할 일을 삭제합니다 (Delete 도 됩니다)"),
-            ("todo_cut", "잘라내기", "붙여넣으면 옮겨집니다 (Ctrl+X 도 됩니다)"),
-            ("todo_copy", "복사", "하위와 함께 복사합니다 (Ctrl+C 도 됩니다)"),
-            ("todo_paste", "붙여넣기", "선택한 행 바로 아래에 (Ctrl+V 도 됩니다)"),
+            ("todo_delete", "할 일 삭제", "선택한 할 일을 삭제합니다 (Delete도 됩니다)"),
+            ("todo_cut", "잘라내기", "선택한 할 일을 잘라 내고, 붙여넣는 자리로 옮깁니다 (Ctrl+X도 됩니다)"),
+            ("todo_copy", "복사", "선택한 할 일을 하위 할 일과 함께 복사합니다 (Ctrl+C도 됩니다)"),
+            ("todo_paste", "붙여넣기", "선택한 할 일 바로 아래에 붙여넣습니다 (Ctrl+V도 됩니다)"),
         ],
     ),
     (
         "탐색",
         [
-            ("todo_up", "위 할 일 선택", "위 행을 고릅니다 (↑ 도 됩니다)"),
-            ("todo_down", "아래 할 일 선택", "아래 행을 고릅니다 (↓ 도 됩니다)"),
-            ("todo_first", "맨 위 할 일", "목록의 첫 행을 고릅니다 (Home 도 됩니다)"),
+            ("todo_up", "위 할 일 선택", "위 할 일을 선택합니다 (↑도 됩니다)"),
+            ("todo_down", "아래 할 일 선택", "아래 할 일을 선택합니다 (↓도 됩니다)"),
+            ("todo_first", "맨 위 할 일", "목록의 첫 할 일을 선택합니다 (Home도 됩니다)"),
             (
                 "todo_last",
                 "맨 아래 할 일",
-                "목록의 마지막 행을 고릅니다 (End 도 됩니다)",
+                "목록의 마지막 할 일을 선택합니다 (End도 됩니다)",
             ),
             (
                 "todo_collapse",
                 "하위 접기",
-                "펼친 상위면 접고, 아니면 상위로 (← 도 됩니다)",
+                "하위 할 일이 펼쳐져 있으면 접고, 아니면 상위 할 일로 이동합니다 (←도 됩니다)",
             ),
             (
                 "todo_expand",
                 "하위 펼치기",
-                "접힌 상위면 펴고, 펼쳤으면 첫 하위로 (→ 도 됩니다)",
+                "하위 할 일이 접혀 있으면 펼치고, 펼쳐져 있으면 첫 하위 할 일로 이동합니다 (→도 됩니다)",
             ),
             ("todo_search", "할 일 검색", "검색 · 날짜별 보기 줄을 엽니다"),
         ],
@@ -179,19 +187,19 @@ SHORTCUT_GROUPS = [
     (
         "페이지",
         [
-            ("todo_page_prev", "이전 페이지", "할 일 목록을 앞 페이지로 넘깁니다"),
-            ("todo_page_next", "다음 페이지", "할 일 목록을 뒤 페이지로 넘깁니다"),
+            ("todo_page_prev", "이전 페이지", "앞 페이지로 넘깁니다"),
+            ("todo_page_next", "다음 페이지", "뒤 페이지로 넘깁니다"),
             (
                 "todo_page_first",
                 "첫 페이지",
-                "맨 앞 페이지(미완료 - 숨겼으면 첫 페이지)로 넘깁니다",
+                "맨 앞 페이지로 넘깁니다",
             ),
             ("todo_page_last", "마지막 페이지", "맨 뒤 페이지로 넘깁니다"),
             ("todo_page_new", "새 페이지", "맨 뒤에 새 페이지를 만들고 넘어갑니다"),
             (
                 "todo_page_jump",
                 "페이지 바로가기",
-                "이름으로 찾아 이동하는 창을 엽니다",
+                "페이지 이름으로 찾아 이동하는 창을 엽니다",
             ),
         ],
     ),
@@ -204,6 +212,7 @@ SHORTCUT_GROUPS = [
                 "Task 기록과 날짜가 있는 할 일을 달력으로 보는 창을 엽니다",
             ),
             ("settings", "설정 열기", "이 설정창을 엽니다"),
+            ("help", "도움말", "브라우저로 도움말을 엽니다"),
         ],
     ),
 ]
@@ -237,13 +246,13 @@ ACCENT_SWATCHES = [
     ("#8e8e93", "회색"),
 ]
 DEFAULT_FONT_LABEL = "기본 (맑은 고딕)"
-EXPORT_HINT = "폴더를 고르면 지금 설정을 JSON 파일로 그대로 저장합니다"
-IMPORT_HINT = "내보낸 JSON 파일로 지금 설정을 바꾸고 바로 적용합니다"
+EXPORT_HINT = "폴더를 고르면 지금 설정을 설정 파일로 저장합니다"
+IMPORT_HINT = "내보낸 설정 파일을 고르면 지금 설정을 바꾸고 바로 적용합니다"
 # {name}: 지금 프로필 (초기화는 지금 프로필의 DB 만 비운다)
-RESET_HINT = "지금 프로필({name})의 할 일 · 페이지 · 삭제 이력 · Task 기록을 모두 지웁니다 (설정과 다른 프로필은 그대로)"
+RESET_HINT = "지금 프로필({name})의 할 일 · 페이지 · 삭제 이력 · Task 기록을 모두 지웁니다 (설정과 다른 프로필은 그대로 둡니다)"
 PROFILE_FOLDER_HINT = (
-    "프로필마다 DB 파일(이름.db)이 하나씩 있습니다. 이 폴더에 넣은 .db 파일도 프로필 목록에 보입니다 "
-    "(바꾸기는 좌패널 우클릭 → 프로필). 설정은 모든 프로필이 함께 씁니다"
+    "프로필마다 파일이 하나씩 있습니다. 다른 PC에서 가져온 프로필 파일을 이 폴더에 넣으면 프로필 목록에 보입니다 "
+    "(프로필 바꾸기: Task 영역 우클릭 → 프로필). 설정은 모든 프로필이 함께 씁니다"
 )
 
 
@@ -709,6 +718,8 @@ class SettingsDialog(QWidget):
     popup_changed = Signal()
     # "모든 데이터 초기화" 로 DB 를 비움 - TaskPinApp 이 메모리의 할 일 / Task 상태를 다시 읽는다
     data_reset = Signal()
+    # 사이드바 "도움말" - 지금 탭의 도움말 주제 (TAB_HELP_TOPICS)
+    help_requested = Signal(str)
 
     _last_tab = 0  # 마지막으로 본 탭 (앱이 실행되는 동안만 - 다시 열면 그 탭부터)
 
@@ -790,6 +801,17 @@ class SettingsDialog(QWidget):
         self._nav_group.idClicked.connect(self._show_tab)
 
         layout.addStretch(1)
+        btn_help = QPushButton("?  도움말")
+        btn_help.setObjectName("nav")
+        btn_help.setCursor(Qt.PointingHandCursor)
+        btn_help.setMinimumHeight(34)
+        btn_help.setToolTip("지금 탭의 도움말을 브라우저로 엽니다")
+        btn_help.clicked.connect(
+            lambda: self.help_requested.emit(
+                TAB_HELP_TOPICS[self.stack.currentIndex()]
+            )
+        )
+        layout.addWidget(btn_help)
         version = QLabel(version_text)
         version.setObjectName("version")
         version.setAlignment(Qt.AlignCenter)
@@ -888,11 +910,11 @@ class SettingsDialog(QWidget):
     def _build_shortcuts_page(self) -> QWidget:
         page, groups = self._group_page(
             "Keyboard Shortcuts",
-            "위젯을 클릭해 활성화한 상태에서 동작합니다. 입력칸에 커서가 있으면 글자 키는 글자로 입력됩니다. "
-            "키를 두 번 이어 눌러 G, G (gg) 처럼 정할 수도 있습니다.\n"
-            "탐색 키와 체크 · 단계 올리기 / 내리기 · 삭제 · 잘라내기 · 복사 · 붙여넣기는 할 일 목록에 포커스가 있을 때만 동작합니다. "
-            "고정 키(바꿔도 함께 동작): ↑↓←→ · Home/End · Delete · Ctrl+X/C/V · F2 수정(선택이 없으면 "
-            "페이지 이름) · Ctrl+Z 되돌리기 · Ctrl+Y / Ctrl+Shift+Z 다시 실행 · Esc 선택 해제",
+            "위젯을 클릭해 둔 상태에서 동작합니다. 입력칸에 커서가 있으면 글자 키는 글자로 입력됩니다. "
+            "G, G(gg)처럼 키를 두 번 이어 눌러 정할 수도 있습니다.\n"
+            "할 일 선택 · 체크 · 단계 올리기 / 내리기 · 삭제 · 잘라내기 · 복사 · 붙여넣기 키는 할 일 목록을 클릭해 둔 상태에서 동작합니다. "
+            "다음 키는 설정과 관계없이 늘 동작합니다: ↑↓←→ · Home/End · Delete · Ctrl+X/C/V · F2 수정(선택한 할 일이 없으면 "
+            "페이지 이름 바꾸기) · Ctrl+Z 되돌리기 · Ctrl+Y / Ctrl+Shift+Z 다시 실행 · Esc 선택 해제",
         )
         current = widget_config.shortcuts(self._cfg)
         for group, rows in SHORTCUT_GROUPS:
@@ -939,7 +961,9 @@ class SettingsDialog(QWidget):
         if clash is not None:
             edit.set_saved(current[action])
             clash_title = next(t for a, t, _ in SHORTCUT_ROWS if a == clash)
-            self._show_shortcut_note(action, f"'{clash_title}'와 겹칩니다", warn=True)
+            self._show_shortcut_note(
+                action, f"'{clash_title}' 단축키와 겹칩니다", warn=True
+            )
             return
         self._show_shortcut_note(action)
         edit.set_saved(keys)
@@ -961,8 +985,8 @@ class SettingsDialog(QWidget):
     def _build_snippets_page(self) -> QWidget:
         page, card, card_layout = self._page(
             "Snippets",
-            "할 일 · 업무명 입력 중 :idea: 처럼 트리거를 치면 문구로 바뀝니다. 앞뒤 콜론(:)은 자동으로 붙습니다. "
-            "왼쪽 손잡이를 끌어 순서를 바꿉니다.",
+            "할 일 · 업무명 · 페이지 이름을 입력할 때 :idea:처럼 줄임말을 입력하면 정해 둔 문구로 바뀝니다. "
+            "앞뒤 콜론(:)은 자동으로 붙습니다. 왼쪽 손잡이를 끌어 순서를 바꿉니다.",
         )
         card_layout.setContentsMargins(16, 12, 10, 12)
 
@@ -1110,7 +1134,7 @@ class SettingsDialog(QWidget):
         """Pages: 고정 페이지(미완료 / 캘린더) 표시 + 페이지 표시 위치 / 할 일 수 + 스크롤 기억.
         고정 페이지 표시는 페이지 칩 우클릭 메뉴와 같은 값이다 (어느 쪽에서 바꿔도 서로 맞춘다)."""
         page, groups = self._group_page(
-            "Pages", "TODO 페이지 표시와 동작. 바꾸는 즉시 위젯에 반영됩니다."
+            "Pages", "할 일 페이지를 보여 주는 방식과 동작을 정합니다. 바꾸면 위젯에 바로 적용됩니다."
         )
 
         # ---- 고정 페이지 ----
@@ -1121,7 +1145,7 @@ class SettingsDialog(QWidget):
         self._add_row(
             card_layout,
             "미완료 페이지",
-            "맨 앞에 모든 페이지의 리마인더 할 일을 시각 순으로 모은 '미완료' 페이지를 둡니다",
+            "맨 앞에 '미완료' 페이지를 둡니다. 모든 페이지에서 리마인더가 있는 할 일을 시각 순으로 모아 보여 줍니다",
             box,
         ).setWordWrap(True)
         box, self._show_calendar_group = self._segmented(
@@ -1130,7 +1154,7 @@ class SettingsDialog(QWidget):
         self._add_row(
             card_layout,
             "캘린더 페이지",
-            "'미완료' 다음에 달력 페이지를 둡니다. 켜면 달력과 고른 날 할 일이 들어가게 위젯 최소 높이가 커집니다",
+            "'미완료' 다음에 달력 페이지를 둡니다. 켜면 달력과 고른 날의 할 일이 들어가도록 위젯의 최소 높이가 커집니다",
             box,
         ).setWordWrap(True)
 
@@ -1143,7 +1167,7 @@ class SettingsDialog(QWidget):
         self._add_row(
             card_layout,
             "페이지 표시 위치",
-            "위 · 아래: 페이지 이름 칩 + 점, 왼쪽 · 오른쪽: 점만",
+            "위 · 아래: 페이지 이름 탭과 점, 왼쪽 · 오른쪽: 점만 보입니다",
             box,
         ).setWordWrap(True)
         box, self._page_count_group = self._segmented(
@@ -1152,7 +1176,7 @@ class SettingsDialog(QWidget):
         self._add_row(
             card_layout,
             "페이지 할 일 수",
-            "페이지 이름 옆 숫자에 하위 할 일까지 셀지, 최상위 할 일만 셀지 (체크 안 한 것만)",
+            "페이지 이름 옆 숫자에 하위 할 일까지 셀지, 최상위 할 일만 셀지 정합니다 (완료하지 않은 할 일만 셉니다)",
             box,
         ).setWordWrap(True)
 
@@ -1164,7 +1188,7 @@ class SettingsDialog(QWidget):
         self._add_row(
             card_layout,
             "페이지 스크롤 기억",
-            "다른 페이지에 갔다 돌아오면 보던 자리로 스크롤합니다 (앱을 켜 둔 동안만, 프로필을 바꾸면 맨 위부터)",
+            "다른 페이지에 갔다 돌아오면 보던 자리로 스크롤합니다 (앱을 켜 둔 동안만 기억하고, 프로필을 바꾸면 맨 위부터 보입니다)",
             box,
         ).setWordWrap(True)
         groups.addStretch(1)
@@ -1206,7 +1230,7 @@ class SettingsDialog(QWidget):
     def _build_appearance_page(self) -> QWidget:
         page, groups = self._group_page(
             "Appearance",
-            "바꾸는 즉시 위젯에 반영됩니다. 설정창은 테마(다크 / 라이트)와 강조색만 따릅니다.",
+            "바꾸면 위젯에 바로 적용됩니다. 설정창은 테마(다크 / 라이트)와 강조색만 따릅니다.",
         )
 
         # ---- 위젯 전체 ----
@@ -1214,7 +1238,7 @@ class SettingsDialog(QWidget):
         box, self._theme_group = self._segmented(
             THEME_OPTIONS, lambda v: self._set_appearance("theme", v)
         )
-        self._add_row(card_layout, "테마", "시스템은 Windows 앱 모드를 따릅니다", box)
+        self._add_row(card_layout, "테마", "시스템을 고르면 Windows 설정의 앱 모드(다크 / 라이트)를 따릅니다", box)
         self._preset_combo = self._build_preset_combo()
         self._add_row(
             card_layout,
@@ -1225,7 +1249,7 @@ class SettingsDialog(QWidget):
         self._add_row(
             card_layout,
             "강조색",
-            "버튼 · 체크박스 · Task 배지 · 선택 표시",
+            "버튼 · 체크박스 · 업무명 테두리 · 선택 표시",
             self._build_swatches(),
         )
         self._bg_button = _ColorButton("배경색")
@@ -1233,7 +1257,7 @@ class SettingsDialog(QWidget):
         self._add_row(
             card_layout,
             "배경색",
-            "고르면 글자색은 배경에 어울리고 잘 읽히는 색으로 맞춰집니다",
+            "배경색을 고르면 글자색은 배경에 어울리고 잘 읽히는 색으로 자동으로 맞춰집니다",
             self._bg_button,
             self._reset_button(lambda: self._set_appearance("background", "")),
         )
@@ -1266,31 +1290,31 @@ class SettingsDialog(QWidget):
             box,
         )
         self._font_combo = self._build_font_combo()
-        self._add_row(card_layout, "폰트", "위젯과 팝업의 글꼴", self._font_combo)
+        self._add_row(card_layout, "폰트", "위젯과 알림 창의 글꼴", self._font_combo)
 
-        # ---- 좌패널 ----
-        card_layout = self._add_group(groups, "좌패널 (Task)")
+        # ---- Task 영역 (좌패널) ----
+        card_layout = self._add_group(groups, "Task 영역")
         box, self._left_scale_group = self._segmented(
             [(s, SCALE_NAMES[s]) for s in widget_config.LEFT_SCALES],
             lambda v: self._set_appearance("left_scale", v),
         )
         self._add_row(card_layout, "글자 크기", "이름 · 시간 · 버튼", box)
 
-        # ---- 우패널 ----
-        card_layout = self._add_group(groups, "우패널 (TODO)")
+        # ---- 할 일 영역 (우패널) ----
+        card_layout = self._add_group(groups, "할 일 영역")
         box, self._todo_scale_group = self._segmented(
             [(s, SCALE_NAMES[s]) for s in widget_config.TODO_SCALES],
             lambda v: self._set_appearance("todo_scale", v),
         )
         self._add_row(card_layout, "글자 크기", "할 일 목록과 입력칸", box)
-        self._todo_color_button = _ColorButton("TODO 글자색")
+        self._todo_color_button = _ColorButton("할 일 글자색")
         self._todo_color_button.picked.connect(
             lambda c: self._set_appearance("todo_text_color", c)
         )
         self._add_row(
             card_layout,
             "글자색",
-            "완료한 항목은 흐린 색으로 표시됩니다",
+            "완료한 할 일은 흐린 색으로 보입니다",
             self._todo_color_button,
             self._reset_button(lambda: self._set_appearance("todo_text_color", "")),
         )
@@ -1348,7 +1372,7 @@ class SettingsDialog(QWidget):
         card_layout.addWidget(preview_row)
 
         # ---- 사용자 태그 (우패널 우클릭 "태그" 의 "태그 없음" 아래에 보인다) ----
-        card_layout = self._add_group(groups, "TODO 태그")
+        card_layout = self._add_group(groups, "할 일 태그")
         tags_box = QWidget()
         self._tag_layout = QVBoxLayout(tags_box)
         self._tag_layout.setContentsMargins(0, 10, 0, 10)
@@ -1742,7 +1766,7 @@ class SettingsDialog(QWidget):
         self._add_row(
             card_layout,
             "앱 아이콘",
-            "트레이와 창 아이콘 (exe · 바로가기 아이콘은 바뀌지 않습니다)",
+            "트레이와 창의 아이콘 (바탕화면 · 시작 메뉴 바로가기 아이콘은 바뀌지 않습니다)",
             box,
         ).setWordWrap(True)
 
@@ -1758,19 +1782,19 @@ class SettingsDialog(QWidget):
         self._add_row(
             card_layout,
             "업무 이력",
-            "가로 모드 좌패널의 시작/종료 아래에 보이는 지난 Task 수 (최신 순, 넘치면 스크롤)",
+            "가로 모드에서 시작 / 종료 시각 아래에 보여 줄 지난 Task 수 (최신 순)",
             box,
         ).setWordWrap(True)
 
         # ---- TODO: 삭제 확인 / 되돌릴 수 있는 삭제 수 ----
-        card_layout = self._add_group(layout, "TODO")
+        card_layout = self._add_group(layout, "할 일")
         box, self._confirm_delete_group = self._segmented(
             ON_OFF_OPTIONS, self._set_confirm_delete
         )
         self._add_row(
             card_layout,
             "할 일 삭제 확인",
-            "행의 ✕나 우클릭 '삭제'로 지울 때 확인 창을 띄웁니다 ('다시 묻지 않음'으로 끈 것도 여기서 다시 켭니다)",
+            "할 일 오른쪽 ✕나 우클릭 '삭제'로 지울 때 확인 창을 띄웁니다 ('다시 묻지 않음'으로 끈 확인 창도 여기서 다시 켭니다)",
             box,
         ).setWordWrap(True)
         box, self._undo_limit_group = self._segmented(
@@ -1779,14 +1803,14 @@ class SettingsDialog(QWidget):
         self._add_row(
             card_layout,
             "되돌릴 수 있는 삭제",
-            "우클릭 → 삭제 이력에 보이는 최근 삭제 수 (이력은 DB에 계속 남습니다)",
+            "할 일 우클릭 → 삭제 이력에서 되돌릴 수 있는 최근 삭제 횟수",
             box,
         ).setWordWrap(True)
 
         # ---- 설정 파일 ----
         card_layout = self._add_group(layout, "설정 파일")
         hint = QLabel(
-            "위젯 설정(config.json)을 파일로 내보내거나 가져옵니다. TODO / Task 기록은 들어가지 않습니다."
+            "설정을 파일로 내보내거나 가져옵니다. 할 일과 Task 기록은 들어가지 않습니다."
         )
         hint.setObjectName("sub")
         hint.setWordWrap(True)

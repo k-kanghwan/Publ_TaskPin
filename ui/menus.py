@@ -88,6 +88,8 @@ GLYPHS = {
     "startup": "",
     "close": "",
     "calendar": "",
+    "help": "",
+    "info": "",
 }
 
 _family = None  # 찾은 아이콘 글꼴 ("" 이면 없음)

@@ -52,7 +52,7 @@ from ui.theme import px
 MONTH = "month"
 WEEK = "week"
 VIEWS = (MONTH, WEEK)
-VIEW_LABELS = {MONTH: ("월", "월간 보기"), WEEK: ("주", "주간 보기 - Task 시간 블록")}
+VIEW_LABELS = {MONTH: ("월", "월간 보기"), WEEK: ("주", "주간 보기 - Task를 시간표로 봅니다")}
 ALL_PAGES = "전체"
 AGENDA_MIN_ROWS = 3  # 페이지: 고른 날 목록이 적어도 보일 줄 수 (최소 높이)
 
@@ -1718,7 +1718,7 @@ class CalendarHost(QWidget):
         self.chips = FilterChips()
         self.chips.changed.connect(self._on_filters)
         self.page_filter = PageDropdown(
-            "이 페이지의 할 일만 보기 (Task 는 그대로)", separate_first=True
+            "고른 페이지의 할 일만 봅니다 (Task는 모두 보입니다)", separate_first=True
         )
         self.page_filter.picked.connect(self._on_page_filter)
 

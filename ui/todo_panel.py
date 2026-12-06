@@ -162,7 +162,7 @@ TAG_COLORS = {
     "blue": ("Blue", "#3e8ef7"),
     "gray": ("Gray", "#98989d"),
 }
-PLACEHOLDER = "+ 할 일 추가 · (@ 리마인더"
+PLACEHOLDER = "+ 할 일 추가 · (@로 리마인더"
 PLACEHOLDER_CHILD = "+ 하위 할 일 추가 · Esc 선택 해제"
 PLACEHOLDER_PENDING = "미완료 페이지에는 추가할 수 없습니다"
 PLACEHOLDER_CALENDAR = "캘린더 페이지에는 추가할 수 없습니다"
@@ -1183,6 +1183,14 @@ class TodoPanel(QWidget):
         """지금 페이지가 고정 페이지 "캘린더"인지 - 목록 대신 달력"""
         return self._page_id == todo_pages.CALENDAR_ID
 
+    def help_topic(self) -> str:
+        """F1 / 우클릭 "도움말"로 열 도움말 주제 (manager/help.TOPICS) - 고정 페이지면 그 설명부터"""
+        if self._calendar():
+            return "calendar"
+        if self._pending():
+            return "pages-pending"
+        return "home"
+
     def _real_page_id(self) -> int:
         """할 일을 넣을 실제 페이지 (고정 페이지를 보는 중이면 마지막으로 본 실제 페이지, 없으면 첫 페이지)"""
         if not self._fixed():
@@ -1732,8 +1740,8 @@ class TodoPanel(QWidget):
             value_caption=f"완료 항목 {len(done)}개 · {len(counts)}개 페이지",
             value="모든 페이지",
             note=(
-                f"{detail}\n정리한 항목은 목록에서 빠지고 다시 되돌릴 수 없습니다."
-                " (우클릭 → 내보내기 → 보관 항목 전체에서 볼 수 있습니다)"
+                f"{detail}\n정리한 항목은 목록에서 빠집니다. 바로 다음이라면 Ctrl+Z로 되돌릴 수 있지만,"
+                " 앱을 끄면 되돌릴 수 없습니다. (정리한 항목은 우클릭 → 내보내기 → 보관 항목 전체…로 볼 수 있습니다)"
             ),
             danger=True,
             parent=self,

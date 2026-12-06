@@ -11,6 +11,7 @@
 # nuitka-project: --windows-icon-from-ico={MAIN_DIRECTORY}/ico/01_original_navy-coral/icon.ico
 # nuitka-project: --include-data-files={MAIN_DIRECTORY}/ico/01_original_navy-coral/icon.svg=ico/01_original_navy-coral/icon.svg
 # nuitka-project: --include-data-files={MAIN_DIRECTORY}/ico/03_light-indigo/icon.svg=ico/03_light-indigo/icon.svg
+# nuitka-project: --include-data-dir={MAIN_DIRECTORY}/build/help=help
 # nuitka-project: --product-name=Task알림
 # nuitka-project: --product-version={APP_VERSION}
 # nuitka-project: --file-description=Task알림
@@ -32,8 +33,8 @@ import sqlite3
 import sys
 from datetime import datetime
 
-from PySide6.QtCore import QTimer
-from PySide6.QtGui import QFont, QGuiApplication
+from PySide6.QtCore import QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QFont, QGuiApplication
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
 from manager import (
@@ -48,7 +49,9 @@ from manager import (
     todo_store,
     widget_config,
 )
+from manager import help as help_docs
 from ui import menus, theme
+from ui.about_dialog import AboutDialog
 from ui.calendar_window import CalendarWindow
 from ui.clock_widget import ClockWidget
 from ui.confirm_dialog import ConfirmDialog
@@ -73,6 +76,14 @@ APP_ICONS = {
 PROFILE_DELETE_PHRASE = "프로필 삭제"
 # 프로필 파일을 열거나 옮기다 나는 오류
 PROFILE_ERRORS = (sqlite3.Error, ValueError, OSError)
+# 프로필 알림에 붙이는 원인 / 다음에 할 일
+PROFILE_OPEN_HINT = "Task알림 프로필 파일이 아니거나 손상된 파일입니다."
+PROFILE_FILE_BUSY_HINT = "다른 프로그램이 이 프로필 파일을 쓰고 있다면 닫은 뒤 다시 시도해 주세요."
+# Task 를 저장하지 못했을 때 트레이 알림 문구
+TASK_SAVE_FAILED = "저장하지 못했습니다. 잠시 후 다시 시도해 주세요."
+# 도움말 폴더가 없을 때 (설치본 / 빌드 전 소스 실행)
+HELP_MISSING = "도움말 파일을 찾지 못했습니다. 앱을 다시 설치해 주세요."
+HELP_MISSING_SOURCE = "도움말을 아직 만들지 않았습니다. python tools/build_docs.py 를 실행하세요."
 
 
 class TaskPinApp(TrayApp):
@@ -118,6 +129,7 @@ class TaskPinApp(TrayApp):
         self.widget = ClockWidget(self.widget_cfg)
         self._settings = None  # 열려 있는 설정창 (한 번에 하나)
         self._calendar = None  # 열려 있는 캘린더 창 (한 번에 하나)
+        self._about = None  # 열려 있는 정보 창 (한 번에 하나)
         self._calendar_refresh_queued = False
         self.widget.set_profile_menu(self._fill_profile_menu)
         self._sync_profile_ui()
@@ -134,6 +146,8 @@ class TaskPinApp(TrayApp):
             lambda: self.finish_task(task_store.COMPLETED)
         )
         self.widget.settings_requested.connect(self.open_settings)
+        self.widget.help_requested.connect(self.open_help)
+        self.widget.about_requested.connect(self.open_about)
         # 캘린더: 창(좌패널 우클릭 "캘린더" / 단축키)과 TODO 고정 페이지 "캘린더"가 같은 데이터(provider)를 쓴다
         self.widget.calendar_requested.connect(self.open_calendar)
         panel = self.widget.todo_panel
@@ -289,7 +303,7 @@ class TaskPinApp(TrayApp):
         task = task_store.register(title, detail, start_at, end_at)
         if task is None:
             self.tray.showMessage(
-                "Task 등록", "저장하지 못했습니다.", QSystemTrayIcon.Warning
+                "Task 등록", TASK_SAVE_FAILED, QSystemTrayIcon.Warning
             )
             return
         if task.end_at <= datetime.now().astimezone():
@@ -312,7 +326,7 @@ class TaskPinApp(TrayApp):
         task = task_store.update(task_id, title, detail, start_at, end_at)
         if task is None:
             self.tray.showMessage(
-                "Task 수정", "저장하지 못했습니다.", QSystemTrayIcon.Warning
+                "Task 수정", TASK_SAVE_FAILED, QSystemTrayIcon.Warning
             )
             return
         if task.end_at <= datetime.now().astimezone():
@@ -334,7 +348,7 @@ class TaskPinApp(TrayApp):
         if not task_store.clear(task.id, kind):
             self.tray.showMessage(
                 f"Task {FINISH_VERBS[kind]}",
-                "저장하지 못했습니다.",
+                TASK_SAVE_FAILED,
                 QSystemTrayIcon.Warning,
             )
             return
@@ -347,9 +361,9 @@ class TaskPinApp(TrayApp):
         verb = FINISH_VERBS[kind]
         released = kind == task_store.RELEASED
         note = (
-            "해제는 완료가 아닌 해제로 기록되고, 종료 알림도 받지 않습니다."
+            "해제하면 업무 이력에 '해제'로 남고, 종료 알림은 오지 않습니다."
             if released
-            else "완료하면 종료 알림을 받지 않습니다."
+            else "완료하면 종료 알림이 오지 않습니다."
         )
         now = datetime.now().astimezone()
         if task_clock.remaining_seconds(task.end_at, now) > 0:
@@ -388,11 +402,42 @@ class TaskPinApp(TrayApp):
             self._settings.opacity_changed.connect(self.widget.apply_opacity)
             self._settings.popup_changed.connect(self.apply_popup_appearance)
             self._settings.data_reset.connect(self.reload_data)
+            self._settings.help_requested.connect(self.open_help)
             self._settings.destroyed.connect(self._on_settings_destroyed)
         self._settings.show_front()
 
     def _on_settings_destroyed(self):
         self._settings = None
+
+    # ==========================
+    # 도움말 (docs/ -> build/help, 설치본 help/) / 정보 창
+    # ==========================
+    def open_help(self, topic: str = "home"):
+        """F1 / 우클릭 "도움말" / 설정창 / 정보 창: 그 주제의 도움말을 브라우저로 연다."""
+        target = help_docs.open_target(topic)
+        if target is None:
+            compiled = "__compiled__" in globals()
+            self.tray.showMessage(
+                "도움말",
+                HELP_MISSING if compiled else HELP_MISSING_SOURCE,
+                QSystemTrayIcon.Warning,
+            )
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(target))
+
+    def open_about(self):
+        """좌패널 우클릭 "정보": 앱 이름 · 버전 · 라이선스와 도움말 링크 (한 번에 하나)"""
+        if self._about is not None:
+            self._about.raise_()
+            self._about.activateWindow()
+            return
+        self._about = AboutDialog(APP_NAME, VERSION, self.widget)
+        self._about.help_requested.connect(self.open_help)
+        self._about.destroyed.connect(self._on_about_destroyed)
+        self._about.show_over(self.widget)
+
+    def _on_about_destroyed(self):
+        self._about = None
 
     def _sync_settings_opacity(self):
         """위젯 헤더 투명도 슬라이더 - 열린 설정창 Appearance 슬라이더도 맞춘다"""
@@ -560,7 +605,8 @@ class TaskPinApp(TrayApp):
             profiles.check(name)
         except PROFILE_ERRORS:
             self._profile_warning(
-                "프로필 바꾸기", f"'{name}' 프로필을 열지 못했습니다."
+                "프로필 바꾸기",
+                f"'{name}' 프로필을 열지 못했습니다.\n{PROFILE_OPEN_HINT}",
             )
             return False
         # 고치던 할 일은 지금 DB 에 저장해 둔다 (DB 를 바꾼 뒤 저장하면 옛 목록이 새 DB 를 덮어쓴다)
@@ -577,7 +623,9 @@ class TaskPinApp(TrayApp):
             db.connect(profiles.path(name))
         except sqlite3.Error:
             db.connect(profiles.path(self._profile))
-            self._profile_warning(title, f"'{name}' 프로필을 열지 못했습니다.")
+            self._profile_warning(
+                title, f"'{name}' 프로필을 열지 못했습니다.\n{PROFILE_OPEN_HINT}"
+            )
             return False
         return True
 
@@ -659,7 +707,7 @@ class TaskPinApp(TrayApp):
             "프로필 이름",
             "변경",
             old,
-            "프로필 폴더의 파일 이름(이름.db)도 함께 바뀝니다.",
+            "프로필 폴더에 있는 파일 이름도 함께 바뀝니다.",
             current=old,
         )
         if name is None or name == old:
@@ -670,7 +718,10 @@ class TaskPinApp(TrayApp):
             profiles.rename(old, name)
         except OSError:
             db.connect(profiles.path(old))
-            self._profile_warning("프로필 이름", "파일 이름을 바꾸지 못했습니다.")
+            self._profile_warning(
+                "프로필 이름",
+                f"프로필 이름을 바꾸지 못했습니다.\n{PROFILE_FILE_BUSY_HINT}",
+            )
             return
         if self._connect_profile(name, "프로필 이름"):
             self._set_profile(name)
@@ -699,7 +750,8 @@ class TaskPinApp(TrayApp):
             profiles.remove(old, datetime.now())
         except OSError:
             self._profile_warning(
-                "프로필 삭제", f"'{old}' 프로필 파일을 지우지 못했습니다."
+                "프로필 삭제",
+                f"'{old}' 프로필 파일을 지우지 못했습니다.\n{PROFILE_FILE_BUSY_HINT}",
             )
         self._sync_profile_ui()
 

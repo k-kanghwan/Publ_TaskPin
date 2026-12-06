@@ -96,10 +96,19 @@ def test_shortcuts_fill_missing_and_broken():
         "todo_page_jump": "F5",
         "calendar": "Ctrl+D",
         "settings": "Ctrl+,",
+        "help": "F1",
     }
     assert widget_config.shortcuts({"shortcuts": "깨짐"}) == (
         widget_config.DEFAULT_SHORTCUTS
     )
+
+
+def test_help_shortcut_yields_when_f1_is_taken():
+    # v0.1.44 에 생긴 도움말(F1)을 사용자가 이미 다른 동작에 쓰고 있으면 비워 둔다
+    result = widget_config.shortcuts({"shortcuts": {"settings": "F1"}})
+    assert result["settings"] == "F1"
+    assert result["help"] == ""
+    assert widget_config.shortcuts({})["help"] == "F1"
 
 
 def test_new_shortcut_default_yields_to_user_key():

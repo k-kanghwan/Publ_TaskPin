@@ -239,7 +239,7 @@ class TaskPicker(QFrame):
 
         # ---- 오른쪽: 상세 업무 (왼쪽 폼 높이에 맞춤) ----
         self.detail_edit = _DetailEdit()
-        self.detail_edit.setPlaceholderText("상세 업무 (선택) · 업무명 배지 위에 표시")
+        self.detail_edit.setPlaceholderText("상세 업무 (선택) · 위젯에서 업무명 위에 보입니다")
         # 기본 크기 힌트(약 190px)대로 창이 길어지지 않고 왼쪽 폼 높이를 따르도록
         self.detail_edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
 

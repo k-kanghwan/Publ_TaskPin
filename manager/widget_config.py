@@ -55,6 +55,7 @@ DEFAULT_SHORTCUTS = {
     "todo_page_jump": "F5",  # 페이지 바로가기 창 (이름으로 찾아 이동)
     "calendar": "Ctrl+D",  # 캘린더 창 열기 (Date)
     "settings": "Ctrl+,",  # 설정 열기
+    "help": "F1",  # 도움말 열기 (manager/help - 설치 폴더의 HTML 을 브라우저로)
 }
 
 # 창 단축키(QShortcut)가 아니라 할 일 목록이 직접 받는 키 (TodoPanel.set_nav_keys)

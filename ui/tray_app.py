@@ -84,7 +84,7 @@ class TrayApp(QWidget):
         self.action_on_top = QAction(menus.icon("pin"), "항상 위에 보이기", self)
         self.action_on_top.setCheckable(True)
 
-        self.action_quit = QAction(menus.icon("power"), "종료", self)
+        self.action_quit = QAction(menus.icon("power"), "프로그램 종료", self)
         self.action_quit.triggered.connect(self.app_close)
 
         self.tray_menu = QMenu()
