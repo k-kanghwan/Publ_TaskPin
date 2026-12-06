@@ -1,0 +1,158 @@
+/* Task알림 도움말 - Material 테마 위에 앱 색 (아이콘의 네이비 / 코랄)과 모던한 여백 */
+
+:root {
+  --tp-navy: #111827;
+  --tp-navy-2: #1f2937;
+  --tp-coral: #ff6b4a;
+  --tp-coral-soft: rgba(255, 107, 74, 0.12);
+  --tp-blue: #4a7bd0; /* 앱 기본 강조색 */
+  --tp-radius: 14px;
+  --md-text-font: "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo",
+    system-ui, sans-serif;
+  --md-code-font: "Cascadia Mono", Consolas, "D2Coding", monospace;
+}
+
+[data-md-color-primary="custom"] {
+  --md-primary-fg-color: var(--tp-navy);
+  --md-primary-fg-color--light: var(--tp-navy-2);
+  --md-primary-fg-color--dark: #0b1220;
+  --md-primary-bg-color: #ffffff;
+}
+
+[data-md-color-accent="custom"] {
+  --md-accent-fg-color: var(--tp-coral);
+  --md-accent-fg-color--transparent: var(--tp-coral-soft);
+}
+
+[data-md-color-scheme="default"] {
+  --md-typeset-a-color: #2f5fb3;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-hue: 222;
+  --md-default-bg-color: #12151c;
+  --md-typeset-a-color: #8fb0ff;
+  --md-primary-fg-color: #0b0f17;
+}
+
+/* ---- 글자 / 여백 ---- */
+.md-typeset {
+  font-size: 0.8rem;
+  line-height: 1.75;
+  word-break: keep-all; /* 한국어는 어절 단위로 줄바꿈 */
+  overflow-wrap: anywhere;
+}
+
+.md-typeset h1 {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--md-default-fg-color);
+}
+
+.md-typeset h2 {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin-top: 2.2em;
+  padding-top: 0.6em;
+  border-top: 1px solid var(--md-default-fg-color--lightest);
+}
+
+.md-typeset h3 {
+  font-weight: 600;
+}
+
+/* 페이지 맨 위 요약 문단 */
+.md-typeset .tp-lead {
+  font-size: 0.95rem;
+  color: var(--md-default-fg-color--light);
+  margin-bottom: 1.6em;
+}
+
+/* ---- 그림 ---- */
+.md-typeset img.tp-shot,
+.md-typeset figure img {
+  border-radius: var(--tp-radius);
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.18), 0 1px 3px rgba(15, 23, 42, 0.12);
+}
+
+.md-typeset figure figcaption {
+  font-size: 0.7rem;
+  color: var(--md-default-fg-color--light);
+}
+
+/* ---- 키 ---- */
+.md-typeset kbd,
+.md-typeset .keys kbd {
+  border-radius: 6px;
+  font-size: 0.85em;
+}
+
+/* ---- 카드 그리드 (처음 화면) ---- */
+.md-typeset .grid.cards > ul > li,
+.md-typeset .grid > .card {
+  border-radius: var(--tp-radius);
+  border: 1px solid var(--md-default-fg-color--lightest);
+  transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s;
+}
+
+.md-typeset .grid.cards > ul > li:hover,
+.md-typeset .grid > .card:hover {
+  border-color: var(--tp-coral);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.12);
+  transform: translateY(-2px);
+}
+
+/* 처음 화면 머리 */
+.md-typeset .tp-hero {
+  padding: 1.6rem 1.8rem;
+  margin: 0 0 1.6rem;
+  border-radius: calc(var(--tp-radius) + 4px);
+  background: linear-gradient(135deg, var(--tp-navy) 0%, #24324d 60%, #3b2a3a 100%);
+  color: #f3f4f6;
+}
+
+.md-typeset .tp-hero h1 {
+  color: #ffffff;
+  margin: 0 0 0.4rem;
+}
+
+.md-typeset .tp-hero p {
+  margin: 0.2rem 0;
+  color: #d1d5db;
+}
+
+.md-typeset .tp-hero .tp-badge {
+  display: inline-block;
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  background: var(--tp-coral);
+  color: #1a1a1a;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+/* ---- 알림 상자 둥글게 ---- */
+.md-typeset .admonition,
+.md-typeset details {
+  border-radius: 10px;
+}
+
+/* ---- 표 ---- */
+.md-typeset table:not([class]) {
+  border-radius: 10px;
+  font-size: 0.75rem;
+}
+
+.md-typeset table:not([class]) th {
+  background: var(--md-default-fg-color--lightest);
+}
+
+/* 단축키 표: 첫 열(동작) 줄바꿈 없이 */
+.md-typeset .tp-keys table td:first-child {
+  white-space: nowrap;
+}
+
+/* 머리줄 로고 둥글게 */
+.md-header__button.md-logo img {
+  border-radius: 6px;
+}

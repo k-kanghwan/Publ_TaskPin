@@ -1,0 +1,28 @@
+# 한국어 도움말 -> build/help/ko
+INHERIT: mkdocs.base.yml
+
+docs_dir: ko
+site_dir: ../build/help/ko
+
+theme:
+  language: ko
+
+nav:
+  - 처음 화면: index.md
+  - 시작하기: start.md
+  - 기능 안내:
+      - Task: task.md
+      - 할 일: todo.md
+      - 페이지: pages.md
+      - 캘린더: calendar.md
+      - 검색 · 날짜별 보기: search.md
+      - 되돌리기 · 삭제 · 정리: undo.md
+      - 내보내기 · 가져오기: import-export.md
+      - 프로필: profiles.md
+  - 참고:
+      - 설정: settings.md
+      - 단축키: shortcuts.md
+      - 데이터 위치 · 백업: data.md
+      - 문제 해결: faq.md
+      - 업데이트 기록: changelog.md
+      - 정보 · 라이선스: about.md

@@ -1,0 +1,79 @@
+# Task알림 사용자 도움말 - 언어 공통 설정
+# 언어별 설정(mkdocs.ko.yml ...)이 INHERIT 로 이 파일을 상속한다.
+# 빌드: python tools/build_docs.py  (미리보기: --serve)
+
+site_name: Task알림 도움말
+copyright: © 2026 k___kang · MIT License
+
+theme:
+  name: material
+  custom_dir: overrides
+  logo: assets/images/icon.svg
+  favicon: assets/images/icon.svg
+  font: false # 글꼴 파일을 내려받지 않는다 (오프라인) - taskpin.css 의 시스템 글꼴
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/brightness-auto
+        name: 라이트 모드로
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: 다크 모드로
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: 시스템 설정 따르기
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+    - content.tooltips
+
+extra_css:
+  - assets/stylesheets/taskpin.css
+
+extra:
+  generator: false
+
+hooks:
+  - hooks.py
+
+plugins:
+  - search
+  - offline
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - def_list
+  - tables
+  - footnotes
+  - toc:
+      permalink: true
+      permalink_title: 이 절의 주소
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.keys
+  - pymdownx.mark
+  - pymdownx.critic
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
