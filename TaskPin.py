@@ -771,7 +771,8 @@ class TaskPinApp(TrayApp):
         self.action_toggle_widget.blockSignals(False)
 
     def app_close(self):
-        """트레이 / 위젯 메뉴의 '종료': 위젯 정지 / 설정 저장 후 종료"""
+        """트레이 / 위젯 메뉴의 '종료'·설치본의 "quit": 위젯 정지 / 설정 저장 후 종료"""
+        self.widget.finish_editing()  # 고치던 할 일을 저장한다
         self.widget_tick.stop()
         if self._settings is not None:
             self._settings.close()
