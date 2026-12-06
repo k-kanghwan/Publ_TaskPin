@@ -3,17 +3,23 @@
 트레이 우클릭 메뉴에는 "위젯 보이기" / "항상 위에 보이기" 토글과 "종료"만 둔다.
 (토글 연결과 종료 정리는 TaskPinApp 에서 수행)
 이미 실행 중일 때 다시 실행하면 기존 앱의 on_second_instance() 가 불리고 새 실행은 끝난다.
+연결에는 짧은 명령을 싣는다: 두 번째 실행은 "show", 설치본(installer/TaskPin.iss)은 "quit"
+(설치 전에 앱을 정상 종료시키고 설치 뒤 다시 실행한다).
 """
 
 import getpass
 import sys
 
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon, QWidget
 
 from manager import os_win, paths
 from ui import menus
+
+# 연결 뒤 명령 글자를 기다리는 시간 (ms) - 예전 실행 파일은 글자 없이 연결만 한다
+COMMAND_WAIT_MS = 300
 
 
 def notify_running_instance(app_id) -> bool:
@@ -24,6 +30,8 @@ def notify_running_instance(app_id) -> bool:
         socket.abort()
         return False
     os_win.allow_set_foreground()
+    socket.write(os_win.CMD_SHOW.encode("ascii"))
+    socket.flush()
     # 기존 앱이 창을 꺼내고 연결을 끊을 때까지 기다린다 (이 프로세스가 끝나면 전경 권한도 사라질 수 있음)
     socket.waitForDisconnected(1000)
     return True
@@ -102,8 +110,17 @@ class TrayApp(QWidget):
         sockets = []
         while self.server.hasPendingConnections():
             sockets.append(self.server.nextPendingConnection())
-        # 창을 꺼낸 뒤에 끊는다 - 두 번째 실행은 끊길 때까지 전경 권한을 쥐고 기다린다
-        self.on_second_instance()
+        commands = set()
+        for socket in sockets:
+            if not socket.bytesAvailable():
+                socket.waitForReadyRead(COMMAND_WAIT_MS)
+            commands.add(os_win.instance_command(bytes(socket.readAll())))
+        if os_win.CMD_QUIT in commands:
+            # 설치본: 저장·정리하고 끝낸다 (연결 처리 중에 바로 닫지 않게 미룸)
+            QTimer.singleShot(0, self.app_close)
+        else:
+            # 창을 꺼낸 뒤에 끊는다 - 두 번째 실행은 끊길 때까지 전경 권한을 쥐고 기다린다
+            self.on_second_instance()
         for socket in sockets:
             socket.disconnectFromServer()
             socket.deleteLater()

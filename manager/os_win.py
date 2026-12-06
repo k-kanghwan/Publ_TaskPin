@@ -239,8 +239,20 @@ class ImeCharDecoder:
 
 
 # ==================================================
-# 설치 프로그램(Inno Setup AppMutex)이 실행 여부를 확인하는 mutex
+# 설치 프로그램(installer/TaskPin.iss)이 실행 여부를 확인하는 mutex
+# + 단일 인스턴스 연결(QLocalServer = named pipe \\.\pipe\<USERNAME>_TaskPin)로 받는 명령
+#   두 번째 실행은 "show", 설치본은 설치 전에 "quit" 을 써서 앱을 정상 종료시킨다.
 # ==================================================
+CMD_SHOW = "show"
+CMD_QUIT = "quit"
+
+
+def instance_command(data: bytes) -> str:
+    """연결로 받은 글자 -> 명령. "quit" 만 종료이고 나머지(빈 값·모르는 값)는 위젯 보이기."""
+    text = data.decode("ascii", "ignore").strip().lower()
+    return CMD_QUIT if text == CMD_QUIT else CMD_SHOW
+
+
 _kernel32 = ctypes.windll.kernel32
 _kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
 _kernel32.CreateMutexW.restype = wintypes.HANDLE

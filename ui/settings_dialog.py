@@ -108,6 +108,7 @@ TABS = [
     ("⌨", "Keyboard Shortcuts"),
     ("✎", "Snippets"),
     ("◐", "Appearance"),
+    ("▤", "Pages"),
     ("▦", "Application"),
 ]
 
@@ -700,6 +701,8 @@ class SettingsDialog(QWidget):
     # config 의 "app_icon" 이 바뀜 - TaskPinApp 이 트레이 / 창 아이콘을 바꾼다
     app_icon_changed = Signal()
     task_history_changed = Signal()  # 좌패널 업무 이력 수 (Application)
+    # 고정 페이지(미완료 / 캘린더) 표시를 바꿈 (Pages) - 위젯이 페이지 표시 / 최소 높이를 맞춘다
+    fixed_pages_changed = Signal()
     # config 의 "opacity" 가 바뀜 (투명도 슬라이더) - 위젯이 바로 다시 칠한다 (저장은 이 창이)
     opacity_changed = Signal()
     # config 의 알림 창 폭 / 글자 크기(POPUP_KEYS)가 바뀜 - 위젯은 다시 입히지 않고 테마 값만 바꾼다
@@ -742,6 +745,7 @@ class SettingsDialog(QWidget):
         self.stack.addWidget(self._build_shortcuts_page())
         self.stack.addWidget(self._build_snippets_page())
         self.stack.addWidget(self._build_appearance_page())
+        self.stack.addWidget(self._build_pages_page())
         self.stack.addWidget(self._build_application_page())
         root.addWidget(self.stack, 1)
 
@@ -1102,6 +1106,103 @@ class SettingsDialog(QWidget):
     # ==================================================
     # Appearance
     # ==================================================
+    def _build_pages_page(self) -> QWidget:
+        """Pages: 고정 페이지(미완료 / 캘린더) 표시 + 페이지 표시 위치 / 할 일 수 + 스크롤 기억.
+        고정 페이지 표시는 페이지 칩 우클릭 메뉴와 같은 값이다 (어느 쪽에서 바꿔도 서로 맞춘다)."""
+        page, groups = self._group_page(
+            "Pages", "TODO 페이지 표시와 동작. 바꾸는 즉시 위젯에 반영됩니다."
+        )
+
+        # ---- 고정 페이지 ----
+        card_layout = self._add_group(groups, "고정 페이지")
+        box, self._show_pending_group = self._segmented(
+            ON_OFF_OPTIONS, lambda on: self._set_fixed_page("show_pending_page", on)
+        )
+        self._add_row(
+            card_layout,
+            "미완료 페이지",
+            "맨 앞에 모든 페이지의 리마인더 할 일을 시각 순으로 모은 '미완료' 페이지를 둡니다",
+            box,
+        ).setWordWrap(True)
+        box, self._show_calendar_group = self._segmented(
+            ON_OFF_OPTIONS, lambda on: self._set_fixed_page("show_calendar_page", on)
+        )
+        self._add_row(
+            card_layout,
+            "캘린더 페이지",
+            "'미완료' 다음에 달력 페이지를 둡니다. 켜면 달력과 고른 날 할 일이 들어가게 위젯 최소 높이가 커집니다",
+            box,
+        ).setWordWrap(True)
+
+        # ---- 표시 ----
+        card_layout = self._add_group(groups, "표시")
+        box, self._page_bar_group = self._segmented(
+            PAGE_BAR_OPTIONS, lambda v: self._set_appearance("page_bar", v)
+        )
+        # 버튼이 4개라 보조설명은 줄바꿈해서 카드 폭을 넓히지 않게 한다 (넓어지면 오른쪽이 잘린다)
+        self._add_row(
+            card_layout,
+            "페이지 표시 위치",
+            "위 · 아래: 페이지 이름 칩 + 점, 왼쪽 · 오른쪽: 점만",
+            box,
+        ).setWordWrap(True)
+        box, self._page_count_group = self._segmented(
+            PAGE_COUNT_OPTIONS, lambda v: self._set_appearance("page_count", v)
+        )
+        self._add_row(
+            card_layout,
+            "페이지 할 일 수",
+            "페이지 이름 옆 숫자에 하위 할 일까지 셀지, 최상위 할 일만 셀지 (체크 안 한 것만)",
+            box,
+        ).setWordWrap(True)
+
+        # ---- 동작 ----
+        card_layout = self._add_group(groups, "동작")
+        box, self._remember_scroll_group = self._segmented(
+            ON_OFF_OPTIONS, self._set_remember_scroll
+        )
+        self._add_row(
+            card_layout,
+            "페이지 스크롤 기억",
+            "다른 페이지에 갔다 돌아오면 보던 자리로 스크롤합니다 (앱을 켜 둔 동안만, 프로필을 바꾸면 맨 위부터)",
+            box,
+        ).setWordWrap(True)
+        groups.addStretch(1)
+        self._refresh_pages()
+        return page
+
+    def _set_fixed_page(self, key: str, on: bool):
+        self._cfg[key] = on
+        widget_config.save_config(self._cfg)
+        self.fixed_pages_changed.emit()
+
+    def refresh_pages(self):
+        """저장된 값으로 Pages 탭의 고정 페이지 / 스크롤 기억 표시를 맞춘다 (페이지 칩 우클릭으로 바꿨을 수 있다).
+        페이지 표시 위치 / 할 일 수는 appearance 라 _refresh_appearance 가 맞춘다."""
+        self._refresh_pages()
+
+    def _refresh_page_display(self):
+        """페이지 표시 위치 / 할 일 수 (appearance 값이지만 Pages 탭에 있다)"""
+        a = widget_config.appearance(self._cfg)
+        self._page_bar_group.button(
+            [value for value, _ in PAGE_BAR_OPTIONS].index(a["page_bar"])
+        ).setChecked(True)
+        self._page_count_group.button(
+            [value for value, _ in PAGE_COUNT_OPTIONS].index(a["page_count"])
+        ).setChecked(True)
+
+    def _refresh_pages(self):
+        self._refresh_page_display()
+        self._show_pending_group.button(
+            int(widget_config.show_pending_page(self._cfg))
+        ).setChecked(True)
+        self._show_calendar_group.button(
+            int(widget_config.show_calendar_page(self._cfg))
+        ).setChecked(True)
+        self._remember_scroll_group.button(
+            int(widget_config.remember_scroll(self._cfg))
+        ).setChecked(True)
+
     def _build_appearance_page(self) -> QWidget:
         page, groups = self._group_page(
             "Appearance",
@@ -1212,25 +1313,6 @@ class SettingsDialog(QWidget):
             card_layout,
             "하위 가이드 선",
             "하위 할 일 왼쪽에 상위에서 내려오는 강조색 세로선을 긋습니다",
-            box,
-        ).setWordWrap(True)
-        box, self._page_bar_group = self._segmented(
-            PAGE_BAR_OPTIONS, lambda v: self._set_appearance("page_bar", v)
-        )
-        # 버튼이 4개라 보조설명은 줄바꿈해서 카드 폭을 넓히지 않게 한다 (넓어지면 오른쪽이 잘린다)
-        self._add_row(
-            card_layout,
-            "페이지 표시 위치",
-            "위 · 아래: 페이지 이름 칩 + 점, 왼쪽 · 오른쪽: 점만",
-            box,
-        ).setWordWrap(True)
-        box, self._page_count_group = self._segmented(
-            PAGE_COUNT_OPTIONS, lambda v: self._set_appearance("page_count", v)
-        )
-        self._add_row(
-            card_layout,
-            "페이지 할 일 수",
-            "페이지 이름 옆 숫자에 하위 할 일까지 셀지, 최상위 할 일만 셀지 (체크 안 한 것만)",
             box,
         ).setWordWrap(True)
 
@@ -1564,12 +1646,8 @@ class SettingsDialog(QWidget):
         self._row_lines_group.button(int(a["todo_row_lines"])).setChecked(True)
         self._guides_group.button(int(a["todo_guides"])).setChecked(True)
         self._refresh_opacity()
-        self._page_bar_group.button(
-            [value for value, _ in PAGE_BAR_OPTIONS].index(a["page_bar"])
-        ).setChecked(True)
-        self._page_count_group.button(
-            [value for value, _ in PAGE_COUNT_OPTIONS].index(a["page_count"])
-        ).setChecked(True)
+        if hasattr(self, "_page_bar_group"):  # Pages 탭은 Appearance 뒤에 만든다
+            self._refresh_page_display()
         self._left_scale_group.button(
             widget_config.LEFT_SCALES.index(a["left_scale"])
         ).setChecked(True)
@@ -1700,15 +1778,6 @@ class SettingsDialog(QWidget):
             "우클릭 → 삭제 이력에 보이는 최근 삭제 수 (이력은 DB에 계속 남습니다)",
             box,
         ).setWordWrap(True)
-        box, self._remember_scroll_group = self._segmented(
-            ON_OFF_OPTIONS, self._set_remember_scroll
-        )
-        self._add_row(
-            card_layout,
-            "페이지 스크롤 기억",
-            "다른 페이지에 갔다 돌아오면 보던 자리로 스크롤합니다 (앱을 켜 둔 동안만, 프로필을 바꾸면 맨 위부터)",
-            box,
-        ).setWordWrap(True)
 
         # ---- 설정 파일 ----
         card_layout = self._add_group(layout, "설정 파일")
@@ -1812,9 +1881,6 @@ class SettingsDialog(QWidget):
         self._undo_limit_group.button(
             widget_config.UNDO_LIMITS.index(widget_config.undo_limit(self._cfg))
         ).setChecked(True)
-        self._remember_scroll_group.button(
-            int(widget_config.remember_scroll(self._cfg))
-        ).setChecked(True)
 
     def _start_folder(self) -> str:
         return self._cfg.get("export_dir") or QStandardPaths.writableLocation(
@@ -1903,6 +1969,7 @@ class SettingsDialog(QWidget):
             self._append_snippet_row(trigger, text)
         self._rebuild_tag_rows()
         self._refresh_application()
+        self._refresh_pages()
         self.apply_theme()
 
     # ==================================================
@@ -1912,6 +1979,7 @@ class SettingsDialog(QWidget):
         """띄우고(이미 떠 있으면 그대로) 앞으로 올린다."""
         self._rebuild_tag_rows()  # 닫혀 있는 동안 위젯 태그 메뉴에서 추가했을 수 있다
         self._refresh_application()  # 위젯의 삭제 확인 창에서 "다시 묻지 않음"을 켰을 수 있다
+        self._refresh_pages()  # 페이지 칩 우클릭으로 고정 페이지 표시를 바꿨을 수 있다
         self.showNormal()
         os_win.set_dark_title_bar(int(self.winId()), self._look.dark)
         self.raise_()

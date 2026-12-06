@@ -302,6 +302,7 @@ def test_calendar_settings_defaults_and_broken_values():
     cfg = dict(widget_config.DEFAULT_CONFIG)
     assert widget_config.show_calendar_page(cfg)
     assert widget_config.calendar_view(cfg) == "month"
+    assert widget_config.calendar_page_view(cfg) == "month"
     assert widget_config.calendar_geometry(cfg) is None
     assert widget_config.calendar_agenda_width(cfg) is None
     assert widget_config.shortcuts(cfg)["calendar"] == "Ctrl+D"
@@ -310,6 +311,10 @@ def test_calendar_settings_defaults_and_broken_values():
     assert widget_config.show_calendar_page({"show_calendar_page": "x"})  # False 로 저장했을 때만 숨김
     assert widget_config.calendar_view({"calendar_view": "week"}) == "week"
     assert widget_config.calendar_view({"calendar_view": "day"}) == "month"
+    # 페이지 보기는 창 보기와 따로
+    assert widget_config.calendar_page_view({"calendar_page_view": "week"}) == "week"
+    assert widget_config.calendar_page_view({"calendar_view": "week"}) == "month"
+    assert widget_config.calendar_page_view({"calendar_page_view": 3}) == "month"
     # 최소 크기보다 작으면 최소로, 깨졌으면 None
     assert widget_config.calendar_geometry({"calendar_geometry": [10, 20, 100, 900]}) == [
         10,
@@ -333,10 +338,13 @@ def test_import_keeps_calendar_keys(tmp_path):
     path = tmp_path / "c.json"
     path.write_text(
         '{"calendar_view": "week", "calendar_filters": {"archived": true},'
-        ' "show_calendar_page": false}',
+        ' "show_calendar_page": false, "calendar_page_view": "week",'
+        ' "show_pending_page": false}',
         encoding="utf-8",
     )
     cfg = widget_config.read_import(str(path))
     assert cfg["calendar_view"] == "week"
     assert cfg["calendar_filters"] == {"archived": True}
     assert cfg["show_calendar_page"] is False
+    assert cfg["calendar_page_view"] == "week"
+    assert cfg["show_pending_page"] is False

@@ -824,6 +824,7 @@ class ClockWidget(QWidget):
             remember_scroll=lambda: widget_config.remember_scroll(self._cfg),
             show_calendar=lambda: widget_config.show_calendar_page(self._cfg),
             calendar_filters=lambda: self._cfg.get("calendar_filters"),
+            calendar_view=lambda: widget_config.calendar_page_view(self._cfg),
         )
         self.todo_panel.export_requested.connect(self._export_todos)
         self.todo_panel.import_requested.connect(self._import_todos)
@@ -831,6 +832,8 @@ class ClockWidget(QWidget):
         self.todo_panel.pending_visibility_changed.connect(self._save_show_pending)
         self.todo_panel.calendar_visibility_changed.connect(self._save_show_calendar)
         self.todo_panel.calendar_filters_changed.connect(self._save_calendar_filters)
+        self.todo_panel.calendar_view_changed.connect(self._save_calendar_page_view)
+        self.todo_panel.min_size_changed.connect(self._on_todo_min_size)
         self.todo_panel.calendar_requested.connect(self.calendar_requested)  # 입력칸 왼쪽 버튼
 
         # 세로 모드에서 폭을 바꾸면 업무명 배지 말줄임을 다시 (자식을 다 만든 뒤에 건다)
@@ -939,10 +942,15 @@ class ClockWidget(QWidget):
         self._apply_opacity()
 
     def _min_height(self) -> int:
-        """글자 배율을 키우면 좌패널 내용이 기본 최소 높이보다 커질 수 있다."""
+        """글자 배율을 키우면 좌패널 내용이 기본 최소 높이보다 커질 수 있다.
+        캘린더 페이지 표시가 켜져 있으면 TODO 패널도 달력 + 고른 날 몇 줄이 들어갈 높이를 요구한다
+        (TodoPanel.minimumSizeHint - 세로 모드는 좌측 칼럼 안이라 저절로, 가로 모드는 여기서 함께 잰다)."""
         self.ensurePolished()  # 아직 띄우기 전이어도 스타일시트 글꼴로 크기를 재도록
         self._left_layout.invalidate()
         needed = self._left_col.minimumSizeHint().height() + CONTENT_MARGIN_V * 2
+        if self._orientation == ORIENTATION_HORIZONTAL:
+            right = self.todo_panel.minimumSizeHint().height() + CONTENT_MARGIN_V * 2
+            needed = max(needed, right)
         return max(WIDGET_MIN_HEIGHT, needed)
 
     def _apply_orientation(self, orientation: str):
@@ -1371,6 +1379,21 @@ class ClockWidget(QWidget):
         """페이지 우클릭 "캘린더 페이지 표시" (모든 프로필이 함께 쓰는 설정)"""
         self._cfg["show_calendar_page"] = visible
         widget_config.save_config(self._cfg)
+
+    def _save_calendar_page_view(self, view: str):
+        """캘린더 페이지의 월 / 주"""
+        self._cfg["calendar_page_view"] = view
+        widget_config.save_config(self._cfg)
+
+    def _on_todo_min_size(self):
+        """캘린더 페이지 표시를 바꿈: 최소 높이를 다시 건다 (작으면 최소까지 커지고, 끄면 저장한 크기로)"""
+        self._apply_size_limits()
+        self._place_grip()
+
+    def apply_fixed_pages(self):
+        """설정창 Pages 탭에서 고정 페이지(미완료 / 캘린더) 표시를 바꿈"""
+        self.todo_panel.sync_pending_page()
+        self._on_todo_min_size()
 
     def _save_calendar_filters(self, filters: dict):
         """캘린더 페이지의 보이기 칩 (캘린더 창과 함께 쓰는 설정)"""

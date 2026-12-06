@@ -141,7 +141,11 @@ class TaskPinApp(TrayApp):
         panel.items_changed.connect(self._refresh_calendars)
         panel.pages_changed.connect(self._refresh_calendars)
         panel.calendar_filters_changed.connect(self._refresh_calendars)
+        panel.calendar_page_filter_changed.connect(self._refresh_calendars)
         panel.task_open_requested.connect(self._open_calendar_task)
+        # 페이지 칩 우클릭으로 고정 페이지 표시를 바꿈 - 열린 설정창 Pages 탭도 맞춘다
+        panel.pending_visibility_changed.connect(self._sync_settings_pages)
+        panel.calendar_visibility_changed.connect(self._sync_settings_pages)
         self.widget.quit_requested.connect(self.app_close)
         self.widget.visibility_changed.connect(self.sync_widget_toggle_action)
         self.widget.reminder_due.connect(
@@ -379,6 +383,7 @@ class TaskPinApp(TrayApp):
             self._settings.config_imported.connect(self.apply_imported_config)
             self._settings.app_icon_changed.connect(self._apply_app_icon)
             self._settings.task_history_changed.connect(self._refresh_history)
+            self._settings.fixed_pages_changed.connect(self.widget.apply_fixed_pages)
             self._settings.opacity_changed.connect(self.widget.apply_opacity)
             self._settings.popup_changed.connect(self.apply_popup_appearance)
             self._settings.data_reset.connect(self.reload_data)
@@ -387,6 +392,10 @@ class TaskPinApp(TrayApp):
 
     def _on_settings_destroyed(self):
         self._settings = None
+
+    def _sync_settings_pages(self, *_):
+        if self._settings is not None:
+            self._settings.refresh_pages()
 
     # ==========================
     # 캘린더 (창 ui/calendar_window + TODO 고정 페이지 "캘린더" - manager/calendar_data)
@@ -410,8 +419,9 @@ class TaskPinApp(TrayApp):
             window.todo_add.connect(panel.add_dated)
             window.task_open.connect(self._open_calendar_task)
             window.filters_changed.connect(self._refresh_calendars)
-            # 페이지 필터는 페이지 id 라 프로필(DB)마다 기억한다
+            # 페이지 필터는 페이지 id 라 프로필(DB)마다 기억한다 (캘린더 페이지도 같은 값 - 다시 읽어 맞춤)
             window.page_filter_changed.connect(todo_pages.set_calendar_filter)
+            window.page_filter_changed.connect(self._refresh_calendars)
             window.destroyed.connect(self._on_calendar_destroyed)
             self._calendar = window
         self._calendar.set_page_filter(todo_pages.calendar_filter())
@@ -771,7 +781,8 @@ class TaskPinApp(TrayApp):
         self.action_toggle_widget.blockSignals(False)
 
     def app_close(self):
-        """트레이 / 위젯 메뉴의 '종료': 위젯 정지 / 설정 저장 후 종료"""
+        """트레이 / 위젯 메뉴의 '종료'·설치본의 "quit": 위젯 정지 / 설정 저장 후 종료"""
+        self.widget.finish_editing()  # 고치던 할 일을 저장한다
         self.widget_tick.stop()
         if self._settings is not None:
             self._settings.close()

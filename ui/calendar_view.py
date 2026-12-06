@@ -27,6 +27,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -34,6 +35,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QStackedWidget,
     QToolTip,
     QVBoxLayout,
     QWidget,
@@ -50,6 +52,9 @@ from ui.theme import px
 MONTH = "month"
 WEEK = "week"
 VIEWS = (MONTH, WEEK)
+VIEW_LABELS = {MONTH: ("월", "월간 보기"), WEEK: ("주", "주간 보기 - Task 시간 블록")}
+ALL_PAGES = "전체"
+AGENDA_MIN_ROWS = 3  # 페이지: 고른 날 목록이 적어도 보일 줄 수 (최소 높이)
 
 RUNNING_COLOR = "#4caf50"  # 진행 중 Task (위젯 헤더의 Task 점 clock_widget.TASK_DOT_COLOR 와 같은 색)
 RESULT_LABELS = {**RESULT_TEXT, task_store.RUNNING: "진행 중"}
@@ -257,10 +262,11 @@ class FilterChips(QWidget):
 class MonthGrid(QWidget):
     """월간 보기. 주 줄을 기준 주(_origin)부터 맨 윗줄까지의 주 수 _pos(소수)로 놓고 6줄 높이만큼 보여준다.
 
-    continuous(창): 휠 한 칸에 한 주씩 미끄러져 이전 달과 다음 달이 이어진다 (SCROLL_ANIM_MS, 이어 굴리면
+    continuous(창 / 페이지): 휠 한 칸에 한 주씩 미끄러져 이전 달과 다음 달이 이어진다 (SCROLL_ANIM_MS, 이어 굴리면
     목표가 쌓임, 멈추면 줄 경계). 터치패드는 바로 따라가고 멈추면 가까운 줄로. 보이는 달(shown_month)은
-    가운데 줄의 달이고, 그 달이 아닌 날은 흐리게, 매달 1일 칸에는 달 이름을 붙인다.
-    compact(페이지)는 늘 그달 첫 주에 맞춰 두고 휠은 step_requested(달 넘김)다."""
+    가운데 줄의 달이고, 그 달이 아닌 날은 흐리게, 매달 1일 칸에는 달 이름을 붙인다 (compact 는 숫자 자리에 "M/1").
+    continuous 가 아니면 늘 그달 첫 주에 맞춰 두고 휠은 step_requested(달 넘김)다.
+    compact(페이지): 좁은 폭이라 칸에 항목명 대신 점, 높이는 필요한 만큼만(Fixed)."""
 
     day_clicked = Signal(object)  # date
     day_double_clicked = Signal(object)
@@ -272,7 +278,7 @@ class MonthGrid(QWidget):
     def __init__(self, compact: bool, tag_color, continuous: bool = False, parent=None):
         super().__init__(parent)
         self._compact = compact
-        self._continuous = continuous and not compact
+        self._continuous = continuous
         self._tag_color = tag_color
         today = _today()
         self._origin = today
@@ -462,18 +468,28 @@ class MonthGrid(QWidget):
         else:
             number = QRectF(rect.left() + 4, rect.top() + 3, size, size)
         sunday = day.weekday() == 6
+        label = str(day.day)
+        text_rect = number
         if day == self._today:
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(t.accent))
             painter.drawEllipse(number)
             color = QColor(t.on_accent)
+        elif self._compact and self._continuous and day.day == 1:
+            # 이어지는 compact: 달 이름을 붙일 자리가 없으므로 숫자 자리에 "M/1" (달 경계가 보이게)
+            label = f"{day.month}/1"
+            text_rect = QRectF(rect.left(), number.top(), rect.width(), number.height())
+            color = QColor(t.accent)
+            number_font.setBold(True)
+            if not in_month:
+                color.setAlpha(140)
         else:
             color = QColor(t.text_warn if sunday else t.text_main)
             if not in_month:
                 color.setAlpha(90)
         painter.setPen(color)
         painter.setFont(number_font)
-        painter.drawText(number, Qt.AlignCenter, str(day.day))
+        painter.drawText(text_rect, Qt.AlignCenter, label)
         if day.day == 1 and not self._compact:
             # 달이 바뀌는 칸: 숫자 옆에 달 이름 (이어지는 스크롤에서 경계가 보이게)
             label = QColor(t.accent if in_month else t.text_sub)
@@ -928,7 +944,7 @@ class _WeekBody(QWidget):
 
 
 class WeekView(QWidget):
-    """주간 보기 (창만): 머리줄 + 시간 축 스크롤"""
+    """주간 보기 (창 / 페이지): 머리줄 + 시간 축 스크롤"""
 
     day_clicked = Signal(object)
     entry_clicked = Signal(object)
@@ -1082,6 +1098,9 @@ class _AgendaList(QWidget):
 
     def _row_h(self) -> int:
         return QFontMetrics(_font(self, 12)).height() + 10
+
+    def row_height(self) -> int:
+        return self._row_h()
 
     def _detail_lines(self, entry) -> list:
         if entry.kind != cal.TASK or entry.id not in self._expanded:
@@ -1517,9 +1536,12 @@ class DayAgenda(QWidget):
         open_on_double: bool,
         page_picker: bool = False,
         reminders_provider=None,
+        short_caption: bool = False,
         parent=None,
     ):
-        """page_picker: 입력칸 위에 "추가할 페이지" 드롭다운 (창). 없으면 placeholder 에 "→ 페이지" (페이지)
+        """short_caption: 날짜 줄을 짧게 "12/06 (일) · 오늘" (좁은 페이지 - 오른쪽 드롭다운 자리)
+        page_picker: 날짜 줄 오른쪽에 "→ [추가할 페이지 ▾]" 드롭다운 (따로 한 줄을 두지 않아 높이를 아낌).
+        없으면 placeholder 에 "→ 페이지".
         reminders_provider: () -> [(datetime, 본문)] (`(@` 피커에 보여줄 기존 리마인더, 없으면 빈 목록)"""
         super().__init__(parent)
         self.tag_color = tag_color
@@ -1529,12 +1551,26 @@ class DayAgenda(QWidget):
         self._day = _today()
         self._at = None
         self._target = ""
+        self._min_rows = 0
+        self._short = short_caption
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
+        head = QHBoxLayout()
+        head.setSpacing(6)
         self.caption = QLabel()
         self.caption.setObjectName("calDay")
-        layout.addWidget(self.caption)
+        head.addWidget(self.caption)
+        head.addStretch(1)
+        self.target = None  # 추가할 페이지 드롭다운 (page_picker)
+        if page_picker:
+            hint = QLabel("추가 →")
+            hint.setObjectName("calHint")
+            hint.setToolTip("새 할 일을 넣을 페이지")
+            head.addWidget(hint)
+            self.target = PageDropdown("새 할 일을 넣을 페이지")
+            head.addWidget(self.target)
+        layout.addLayout(head)
         self.list = _AgendaList(self)
         self.scroll = QScrollArea()
         self.scroll.setWidget(self.list)
@@ -1544,17 +1580,6 @@ class DayAgenda(QWidget):
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._smooth = SmoothScroll(self.scroll)
         layout.addWidget(self.scroll, 1)
-        self.target = None  # 추가할 페이지 드롭다운 (page_picker)
-        if page_picker:
-            row = QHBoxLayout()
-            row.setSpacing(6)
-            hint = QLabel("추가할 페이지")
-            hint.setObjectName("calHint")
-            row.addWidget(hint)
-            self.target = PageDropdown("새 할 일을 넣을 페이지")
-            row.addWidget(self.target)
-            row.addStretch(1)
-            layout.addLayout(row)
         self.input = _AddEdit(
             reminders_provider or (lambda: []),
             snippets_provider,
@@ -1573,9 +1598,21 @@ class DayAgenda(QWidget):
         self._target = target
         delta = (day - today).days
         relative = {0: " · 오늘", 1: " · 내일", -1: " · 어제"}.get(delta, "")
-        self.caption.setText(f"{day:%Y-%m-%d} ({cal.weekday_name(day)}){relative}")
+        when = f"{day:%m/%d}" if self._short else f"{day:%Y-%m-%d}"
+        self.caption.setText(f"{when} ({cal.weekday_name(day)}){relative}")
         self.list.set_entries(entries)
         self._update_placeholder()
+
+    def set_min_rows(self, rows: int):
+        """목록 칸이 적어도 rows 줄은 보이게 (페이지 - 위젯 최소 높이에 들어감). 글자 배율이 바뀌면 다시 부른다."""
+        self._min_rows = rows
+        self.scroll.setMinimumHeight(
+            rows * (self.list.row_height() + 2) if rows else 0
+        )
+
+    def apply_appearance(self):
+        if self._min_rows:
+            self.set_min_rows(self._min_rows)
 
     def set_add_time(self, at):
         """주간 보기 빈 칸 더블클릭: 추가할 할 일의 시각 (None 이면 기본 09:00)"""
@@ -1622,8 +1659,13 @@ class DayAgenda(QWidget):
 # 창 / 페이지 공통 바탕
 # ==================================================
 class CalendarHost(QWidget):
-    """머리줄(‹ › 오늘 / 제목) + 보이기 칩 + 월간(+ 주간) 보기 + 고른 날 목록을 묶는다. 배치는 하위 클래스가 정한다.
-    provider: (날짜 목록, 보관 포함 여부) -> [Entry] / target_name: () -> 할 일을 넣을 페이지 이름"""
+    """창(a)과 페이지(b)가 함께 쓰는 바탕 - 기능은 모두 여기에 두고 하위 클래스는 배치만 정한다
+    (창을 고치면 페이지도 같이 바뀌게).
+    머리줄(‹ › 오늘 / 제목) + 페이지 필터 + 보이기 칩 + [월][주] 토글 + 월간 / 주간 보기(stack) + 고른 날 목록
+    (+ 추가할 페이지 드롭다운).
+    provider: (날짜 목록, 보관 포함 여부) -> [Entry] / target_name: () -> 할 일을 넣을 페이지 이름
+    pages_provider: () -> 실제 페이지 [{"id", "name"}] (TodoPanel.pages)
+    default_target: () -> 할 일을 넣을 기본 페이지 id (TodoPanel.real_page_id - 마지막으로 본 실제 페이지)"""
 
     todo_toggled = Signal(str, bool)
     todo_open = Signal(str)
@@ -1632,6 +1674,8 @@ class CalendarHost(QWidget):
     )  # 글자, 날짜, 시각("HH:MM" / None), 페이지 id / None
     task_open = Signal(object)  # 진행 중 Task Entry
     filters_changed = Signal(dict)
+    view_changed = Signal(str)  # 월 / 주를 바꿈 (저장은 창 / 페이지 쪽)
+    page_filter_changed = Signal(object)  # 페이지 필터를 바꿈 - 페이지 id / None(전체) (프로필 DB 에 저장)
 
     def __init__(
         self,
@@ -1640,6 +1684,8 @@ class CalendarHost(QWidget):
         snippets_provider,
         tag_color,
         compact: bool,
+        pages_provider,
+        default_target,
         parent=None,
         flags=None,
         reminders_provider=None,
@@ -1650,12 +1696,15 @@ class CalendarHost(QWidget):
             super().__init__(parent, flags)
         self._provider = provider
         self._target_name = target_name
+        self._pages_provider = pages_provider
+        self._default_target = default_target
         self._compact = compact
         self._filters = dict(cal.DEFAULT_FILTERS)
         self._today = _today()
         self._selected = self._today
         self._view = MONTH
-        self._page_filter = None  # 페이지 필터 (창만, None = 전체 - 할 일만 거름)
+        self._page_filter = None  # 페이지 필터 (None = 전체 - 할 일만 거름)
+        self._target_choice = None  # 사용자가 고른 추가할 페이지 (열려 있는 동안)
         self._entries = []  # 읽어 둔 범위의 항목 (보이기 / 페이지 필터를 거친)
         self._by_day = {}
         self._loaded = None  # 읽어 둔 (첫날, 끝날)
@@ -1668,22 +1717,48 @@ class CalendarHost(QWidget):
         self.title.setObjectName("calTitle")
         self.chips = FilterChips()
         self.chips.changed.connect(self._on_filters)
+        self.page_filter = PageDropdown(
+            "이 페이지의 할 일만 보기 (Task 는 그대로)", separate_first=True
+        )
+        self.page_filter.picked.connect(self._on_page_filter)
 
-        self.month = MonthGrid(compact, tag_color, continuous=not compact)
+        self.month = MonthGrid(compact, tag_color, continuous=True)
         self.month.moved.connect(self._on_grid_moved)
         self.month.day_clicked.connect(self.select_day)
         self.month.day_double_clicked.connect(self._on_day_double)
         self.month.entry_clicked.connect(self._on_entry_clicked)
         self.month.entry_double_clicked.connect(self._on_entry_double)
         self.month.step_requested.connect(self.step)
-        self.week = None  # 창만 (CalendarWindow)
+        self.week = WeekView(tag_color)
+        self.week.day_clicked.connect(self.select_day)
+        self.week.entry_clicked.connect(self._on_entry_clicked)
+        self.week.entry_double_clicked.connect(self._on_entry_double)
+        self.week.slot_double_clicked.connect(self._on_slot_double)
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self.month)
+        self.stack.addWidget(self.week)
+
+        self._view_buttons = {}
+        group = QButtonGroup(self)
+        for view in VIEWS:
+            text, tip = VIEW_LABELS[view]
+            button = QPushButton(text)
+            button.setObjectName("calView")
+            button.setCheckable(True)
+            button.setToolTip(tip)
+            button.setFocusPolicy(Qt.NoFocus)
+            button.setCursor(Qt.PointingHandCursor)
+            button.clicked.connect(lambda _=False, v=view: self.set_view(v))
+            group.addButton(button)
+            self._view_buttons[view] = button
 
         self.agenda = DayAgenda(
             snippets_provider,
             tag_color,
             open_on_double=compact,
-            page_picker=not compact,
+            page_picker=True,
             reminders_provider=reminders_provider,
+            short_caption=compact,
         )
         self.agenda.todo_toggled.connect(self.todo_toggled)
         self.agenda.todo_open.connect(self.todo_open)
@@ -1694,6 +1769,11 @@ class CalendarHost(QWidget):
             )
         )
         self.agenda.escaped.connect(lambda: self.setFocus(Qt.OtherFocusReason))
+        self.agenda.target.picked.connect(self._on_target_picked)
+        self._sync_view_widgets()
+
+    def view_buttons(self) -> list:
+        return list(self._view_buttons.values())
 
     def _nav_button(self, text, tip, slot) -> QPushButton:
         button = QPushButton(text)
@@ -1717,7 +1797,7 @@ class CalendarHost(QWidget):
 
     def _add_target(self):
         """할 일을 넣을 페이지 id (None 이면 TodoPanel 이 마지막으로 본 실제 페이지)"""
-        return self.agenda.target.value() if self.agenda.target is not None else None
+        return self.agenda.target.value()
 
     # ---- 값 ----
     def set_filters(self, filters: dict):
@@ -1737,6 +1817,7 @@ class CalendarHost(QWidget):
 
     def refresh(self):
         """provider 로 다시 읽어 그린다 (보이는 동안만 부른다)."""
+        self._sync_pages()
         self._today = _today()
         if self._view == WEEK:
             days = cal.week_days(self._selected)
@@ -1783,13 +1864,22 @@ class CalendarHost(QWidget):
             self.month.set_data(self._by_day, self._selected, self._today)
 
     def _update_title(self):
+        """창: "2026년 12월" / "2026년 12월 · 12/06–12/12", 좁은 페이지(compact): "2026.12" / "12/06–12/12" """
         if self._view == WEEK:
             days = cal.week_days(self._selected)
             first, last = days[0], days[-1]
-            text = f"{self._selected.year}년 {self._selected.month}월 · {first:%m/%d}–{last:%m/%d}"
+            span = f"{first:%m/%d}–{last:%m/%d}"
+            year, month = self._selected.year, self._selected.month
+            if self._compact:  # 좁은 폭: 같은 달이면 "12/6–12", 달이 걸치면 "12/27–1/2"
+                tail = last.day if first.month == last.month else f"{last.month}/{last.day}"
+                text = f"{first.month}/{first.day}–{tail}"
+            else:
+                text = f"{year}년 {month}월 · {span}"
+            self.title.setToolTip(f"{year}년 {month}월 · {span}" if self._compact else "")
         else:
             year, month = self.month.shown_month()
-            text = f"{year}년 {month}월"
+            text = f"{year}.{month:02d}" if self._compact else f"{year}년 {month}월"
+            self.title.setToolTip(f"{year}년 {month}월" if self._compact else "")
         self.title.setText(text)
 
     # ---- 고르기 / 넘기기 ----
@@ -1824,12 +1914,55 @@ class CalendarHost(QWidget):
             self.month.show_month(today.year, today.month, animate=True)
         self.refresh()
 
-    def set_view(self, view: str):
+    def set_view(self, view: str, notify: bool = True):
+        """월 / 주 보기. notify=False 는 저장해 둔 값으로 맞출 때 (view_changed 를 보내지 않음)"""
         if view in VIEWS and view != self._view:
             self._view = view
             if view == MONTH:  # 주간에서 고른 날의 달로
                 self.month.show_month(self._selected.year, self._selected.month)
-            self.refresh()
+            self._sync_view_widgets()
+            if notify:
+                self.view_changed.emit(view)
+            if self.isVisible():
+                self.refresh()
+
+    def _sync_view_widgets(self):
+        self._view_buttons[self._view].setChecked(True)
+        self.stack.setCurrentWidget(self.week if self._view == WEEK else self.month)
+
+    # ---- 페이지 필터 / 추가할 페이지 ----
+    def set_page_filter(self, page_id):
+        """프로필에 기억한 값으로 맞춘다 (없는 페이지면 다음 refresh 에서 전체로)."""
+        self._page_filter = page_id
+
+    def page_filter_value(self):
+        return self._page_filter
+
+    def _sync_pages(self):
+        """페이지 목록(추가 / 이름 / 순서 / 삭제 / 프로필)에 드롭다운 두 개를 맞춘다."""
+        pages = self._pages_provider()
+        ids = [page["id"] for page in pages]
+        options = [(page["id"], page["name"]) for page in pages]
+        if self._page_filter is not None and self._page_filter not in ids:
+            self._page_filter = None  # 필터로 고른 페이지가 지워짐 - 전체로 (저장도)
+            self.page_filter_changed.emit(None)
+        self.page_filter.set_options([(None, ALL_PAGES), *options], self._page_filter)
+        if self._target_choice not in ids:
+            self._target_choice = None
+        default = self._default_target()
+        self.agenda.target.set_options(
+            options, self._target_choice if self._target_choice is not None else default
+        )
+
+    def _on_page_filter(self, page_id):
+        self._page_filter = page_id
+        if page_id is not None:  # 추가한 할 일이 바로 보이게 추가할 페이지도 그 페이지로
+            self._target_choice = page_id
+        self.page_filter_changed.emit(page_id)
+        self.refresh()
+
+    def _on_target_picked(self, page_id):
+        self._target_choice = page_id
 
     # ---- 클릭 ----
     def _on_day_double(self, day: date):
@@ -1846,6 +1979,12 @@ class CalendarHost(QWidget):
             self.todo_open.emit(entry.id)
         elif entry.kind == cal.TASK and entry.result == task_store.RUNNING:
             self.task_open.emit(entry)
+
+    def _on_slot_double(self, moment):
+        """주간 보기 빈 칸 더블클릭: 그날 그 시각으로 할 일을 추가한다."""
+        self.select_day(moment.date())
+        self.agenda.set_add_time(f"{moment:%H:%M}")
+        self.agenda.focus_input()
 
     def _on_entry_double(self, entry):
         if entry.kind == cal.TODO and not entry.archived and self._compact:
@@ -1880,8 +2019,10 @@ class CalendarHost(QWidget):
 
 
 class CalendarPane(CalendarHost):
-    """TODO 고정 페이지 "캘린더"(b): 좁은 폭이라 점만 찍는 월간 보기 + 고른 날 목록 (주간 보기 없음).
-    목록의 할 일은 더블클릭 / 우클릭 "원래 페이지에서 보기"로 그 페이지로 간다."""
+    """TODO 고정 페이지 "캘린더"(b): 창과 같은 기능을 좁은 폭에 세로로 쌓는다.
+    [‹ › 오늘 제목 … 월 주] / [페이지 필터 … 보이기 칩] / 월간(점) · 주간 (월간 최소 높이로 고정) / 고른 날 목록(적어도 3줄).
+    목록의 할 일은 더블클릭 / 우클릭 "원래 페이지에서 보기"로 그 페이지로 간다.
+    minimumSizeHint 가 위젯 최소 높이에 들어간다 (캘린더 페이지 표시가 켜져 있으면 - TodoPanel.minimumSizeHint)."""
 
     def __init__(
         self,
@@ -1889,6 +2030,8 @@ class CalendarPane(CalendarHost):
         target_name,
         snippets_provider,
         tag_color,
+        pages_provider,
+        default_target,
         parent=None,
         reminders_provider=None,
     ):
@@ -1898,6 +2041,8 @@ class CalendarPane(CalendarHost):
             snippets_provider,
             tag_color,
             compact=True,
+            pages_provider=pages_provider,
+            default_target=default_target,
             parent=parent,
             reminders_provider=reminders_provider,
         )
@@ -1906,9 +2051,16 @@ class CalendarPane(CalendarHost):
         layout.setSpacing(4)
         header = self.header_row()
         header.addStretch(1)
+        for button in self.view_buttons():
+            header.addWidget(button)
         layout.addLayout(header)
-        layout.addWidget(self.chips)
-        layout.addWidget(self.month, 0)  # 최소 높이만 - 남는 높이는 고른 날 목록
+        tools = QHBoxLayout()
+        tools.setSpacing(6)
+        tools.addWidget(self.page_filter)
+        tools.addStretch(1)
+        tools.addWidget(self.chips)
+        layout.addLayout(tools)
+        layout.addWidget(self.stack, 0)  # 월간 최소 높이로 고정 - 남는 높이는 고른 날 목록
         layout.addWidget(self.agenda, 1)
         self.apply_appearance()
 
@@ -1916,4 +2068,11 @@ class CalendarPane(CalendarHost):
         t = theme.current()
         self.setStyleSheet(calendar_style(t))
         painted.set_boxes(self, calendar_boxes(t))
+        # 좁은 폭(세로 모드 280)에 머리줄이 들어가게 ‹ › 와 [월][주]는 높이만 한 정사각형
+        side = self.btn_today.sizeHint().height()
+        for button in (self.btn_prev, self.btn_next, *self.view_buttons()):
+            button.setFixedSize(side, side)
+        self.agenda.set_min_rows(AGENDA_MIN_ROWS)
+        self.stack.setFixedHeight(self.month.minimumSizeHint().height())
+        self.updateGeometry()
         self.update()

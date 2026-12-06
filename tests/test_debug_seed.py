@@ -407,13 +407,22 @@ def test_calendar_page_first_with_spread_examples(debug_dir):
     items = _page_items(debug_seed.CALENDAR_PAGE)
     check = next(i for i in items if i["text"] == debug_seed.CHECK_TITLE)
     sections = [i["text"] for i in items if i["parent_id"] == check["id"]]
-    assert [s[:2] for s in sections] == ["a.", "b.", "공통"]
+    assert [s[:2] for s in sections] == ["a.", "b.", "c.", "공통"]
     steps_a = [i["text"] for i in items if i["parent_id"] == next(
         i["id"] for i in items if i["text"].startswith("a.")
     )]
     # v0.1.39: 이어지는 스크롤 / 입력칸 캘린더 버튼 / 페이지 필터 / 추가할 페이지, v0.1.40: (@ 피커 / 칸은 항목명만
     for word in ("이어짐", "입력칸 왼쪽 캘린더 버튼", "페이지 필터", "추가할 페이지", "리마인더 피커가 고른 날", "칸마다 항목명만"):
         assert any(word in step for step in steps_a), word
+    def steps(prefix):
+        parent = next(i["id"] for i in items if i["text"].startswith(prefix))
+        return [i["text"] for i in items if i["parent_id"] == parent]
+
+    # v0.1.42: 페이지에도 창 기능(이어지는 스크롤 / 필터 / 추가할 페이지 / 주간), 최소 크기 · Pages 탭
+    for word in ("한 주씩 미끄러지고", "페이지 필터", "'추가 →' 드롭다운", "[주] →"):
+        assert any(word in step for step in steps("b.")), word
+    for word in ("가장 작게 줄임", "Pages 탭", "'캘린더 페이지' 끔"):
+        assert any(word in step for step in steps("c.")), word
     dated = [i for i in items if todo_store.due_at(i) is not None]
     days = {todo_store.due_at(i).date() for i in dated}
     assert len(days) >= 6  # 여러 날에 흩어 둠
