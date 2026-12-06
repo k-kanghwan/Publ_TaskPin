@@ -1513,6 +1513,10 @@ class SettingsDialog(QWidget):
         if not self._opacity_slider.isSliderDown():
             widget_config.save_config(self._cfg)
 
+    def refresh_opacity(self):
+        """위젯 헤더 슬라이더로 투명도를 바꿈: 이 창의 슬라이더를 맞춘다."""
+        self._refresh_opacity()
+
     def _refresh_opacity(self):
         percent = widget_config.transparency(self._cfg)
         self._opacity_slider.blockSignals(True)  # 맞추는 것이 다시 저장하지 않도록

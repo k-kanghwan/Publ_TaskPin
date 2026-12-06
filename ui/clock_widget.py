@@ -81,6 +81,8 @@ from ui.todo_panel import TodoPanel
 # 최대 크기는 두 모드 모두 연결된 모니터 중 가장 작은 작업 영역의 80% (widget_config.screen_limit - _max_size)
 WIDGET_WIDTH = 280
 WIDGET_MIN_HEIGHT = 324
+OPACITY_SLIDER_W = 64  # 헤더 투명도 슬라이더 폭 (좌패널 배율을 곱함)
+OPACITY_WHEEL_STEP = 5  # 헤더 투명도 슬라이더 휠 한 칸 (%)
 WIDGET_MIN_WIDTH_HORIZONTAL = 540
 RESIZE_MARGIN = 6  # 하단/우측 크기 조절 영역(px) - root 마진(14/16px) 안쪽
 TASK_BUTTON_REGISTER = "등록"  # [등록/해제] 버튼: Task 가 없을 때
@@ -441,6 +443,8 @@ class ClockWidget(QWidget):
     calendar_requested = Signal()  # 좌패널 우클릭 "캘린더" / 단축키 - TaskPinApp 이 캘린더 창을 띄운다
     quit_requested = Signal()
     visibility_changed = Signal(bool)
+    # 헤더 투명도 슬라이더로 투명도를 바꿈 (cfg 는 이미 바뀜) - TaskPinApp 이 열린 설정창 슬라이더를 맞춘다
+    opacity_changed = Signal()
     reminder_due = Signal(str, str)  # item id, 본문
     # Task 등록 / 수정 창이 떠 있는 동안 위젯을 눌렀다 뗌 - TaskPinApp 이 그 창을 다시 앞으로 올린다
     blocked_clicked = Signal()
@@ -709,6 +713,16 @@ class ClockWidget(QWidget):
         # 테두리가 글자만 감싸도록 남는 폭은 늘리지 않는다 (편집칸은 남는 폭을 모두 받음)
         header.addWidget(self.name_label, 1, Qt.AlignLeft | Qt.AlignVCenter)
         header.addWidget(self.name_edit, 1)
+        # 투명도 슬라이더 (이름과 프로필 칩 사이 - 설정 Appearance 투명도와 같은 값)
+        self.opacity_slider = painted.MiniSlider(OPACITY_WHEEL_STEP)
+        self.opacity_slider.setRange(0, widget_config.TRANSPARENCY_MAX)
+        self.opacity_slider.setValue(widget_config.transparency(self._cfg))
+        self.opacity_slider.valueChanged.connect(self._on_opacity_slider)
+        self.opacity_slider.sliderReleased.connect(
+            lambda: widget_config.save_config(self._cfg)
+        )
+        self._update_opacity_tip()
+        header.addWidget(self.opacity_slider, 0, Qt.AlignRight | Qt.AlignVCenter)
         header.addWidget(self.profile_button, 0, Qt.AlignRight | Qt.AlignVCenter)
         info.addLayout(header)
 
@@ -845,6 +859,8 @@ class ClockWidget(QWidget):
         t = theme.current()
         s = t.left_scale
         sub_style = f"font-size: {px(11, s)}px; color: {t.text_sub};"
+        self.opacity_slider.setFixedWidth(px(OPACITY_SLIDER_W, s))
+        self.opacity_slider.update()
         # WA_TranslucentBackground 사용 시 자식 위젯이 배경을 불투명하게 덮으므로
         # QLabel 배경을 반드시 transparent 로 강제해야 한다.
         # 우클릭 메뉴(입력칸 기본 메뉴 포함)는 앱 스타일 ui/menus.MenuStyle 이 그린다 - QMenu 규칙은 넣지 않는다
@@ -1111,10 +1127,31 @@ class ClockWidget(QWidget):
 
     def _apply_opacity(self):
         """글자도 함께 투명(Appearance fade_text): 창 전체 불투명도
-        해제(기본): 창은 불투명하게 두고 paintEvent 가 배경만 반투명하게 칠한다"""
+        해제(기본): 창은 불투명하게 두고 paintEvent 가 배경만 반투명하게 칠한다.
+        헤더 슬라이더도 cfg 값으로 맞춘다 (설정창 / 추천 테마 / 설정 가져오기에서 바뀌었을 수 있다)."""
         fade_text = theme.current().fade_text
         self.setWindowOpacity(self._opacity() if fade_text else 1.0)
+        slider = self.opacity_slider
+        if not slider.isSliderDown() and slider.value() != widget_config.transparency(self._cfg):
+            slider.blockSignals(True)
+            slider.setValue(widget_config.transparency(self._cfg))
+            slider.blockSignals(False)
+            self._update_opacity_tip()
         self.update()
+
+    def _on_opacity_slider(self, percent: int):
+        """헤더 투명도 슬라이더: 바로 반영한다. 끄는 중에는 저장하지 않고(놓을 때 저장), 휠 조작은 바로 저장한다."""
+        widget_config.set_transparency(self._cfg, percent)
+        self._update_opacity_tip()
+        self._apply_opacity()
+        if not self.opacity_slider.isSliderDown():
+            widget_config.save_config(self._cfg)
+        self.opacity_changed.emit()
+
+    def _update_opacity_tip(self):
+        self.opacity_slider.setToolTip(
+            f"투명도 {widget_config.transparency(self._cfg)}% (끌기 · 휠)"
+        )
 
     def save_size(self):
         """조절한 크기 저장 - 모드마다 폭과 높이를 따로 저장한다"""

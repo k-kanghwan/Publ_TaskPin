@@ -146,6 +146,7 @@ class TaskPinApp(TrayApp):
         # 페이지 칩 우클릭으로 고정 페이지 표시를 바꿈 - 열린 설정창 Pages 탭도 맞춘다
         panel.pending_visibility_changed.connect(self._sync_settings_pages)
         panel.calendar_visibility_changed.connect(self._sync_settings_pages)
+        self.widget.opacity_changed.connect(self._sync_settings_opacity)
         self.widget.quit_requested.connect(self.app_close)
         self.widget.visibility_changed.connect(self.sync_widget_toggle_action)
         self.widget.reminder_due.connect(
@@ -392,6 +393,11 @@ class TaskPinApp(TrayApp):
 
     def _on_settings_destroyed(self):
         self._settings = None
+
+    def _sync_settings_opacity(self):
+        """위젯 헤더 투명도 슬라이더 - 열린 설정창 Appearance 슬라이더도 맞춘다"""
+        if self._settings is not None:
+            self._settings.refresh_opacity()
 
     def _sync_settings_pages(self, *_):
         if self._settings is not None:

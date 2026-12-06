@@ -48,6 +48,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QSlider,
     QWidget,
 )
 
@@ -240,6 +241,89 @@ class IconButton(QPushButton):
         painter.drawPixmap(
             QPointF((self.width() - size) / 2, (self.height() - size) / 2), icon
         )
+
+
+class MiniSlider(QSlider):
+    """작은 가로 슬라이더 (좌패널 헤더 투명도): 얇은 홈 + 강조색으로 채운 부분 + 둥근 손잡이를 QPainter 로 그린다
+    (스타일시트 슬라이더는 배율에서 둥근 손잡이가 깨짐). 홈 아무 곳이나 누르면 그 값으로 가고 끌면 따라간다.
+    누르는 동안은 isSliderDown() - 놓으면 sliderReleased. 휠 한 칸 = wheel_step. 포커스는 받지 않는다."""
+
+    GROOVE_H = 3
+    HANDLE_R = 5
+
+    def __init__(self, wheel_step: int = 5, parent=None):
+        super().__init__(Qt.Horizontal, parent)
+        self._wheel_step = wheel_step
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_Hover, True)
+
+    def sizeHint(self) -> QSize:
+        return QSize(64, self.HANDLE_R * 2 + 6)
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(32, self.HANDLE_R * 2 + 6)
+
+    def _span(self) -> tuple:
+        """손잡이 가운데가 움직이는 x 범위"""
+        r = self.HANDLE_R + 1
+        return r, max(r + 1, self.width() - r)
+
+    def _value_at(self, x: float) -> int:
+        left, right = self._span()
+        ratio = min(1.0, max(0.0, (x - left) / (right - left)))
+        return round(self.minimum() + ratio * (self.maximum() - self.minimum()))
+
+    def _x_of(self, value: int) -> float:
+        left, right = self._span()
+        span = max(1, self.maximum() - self.minimum())
+        return left + (value - self.minimum()) / span * (right - left)
+
+    def mousePressEvent(self, event):
+        if event.button() != Qt.LeftButton:
+            event.ignore()
+            return
+        self.setSliderDown(True)
+        self.setValue(self._value_at(event.position().x()))
+        event.accept()
+
+    def mouseMoveEvent(self, event):
+        if self.isSliderDown():
+            self.setValue(self._value_at(event.position().x()))
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        if self.isSliderDown():
+            self.setSliderDown(False)  # sliderReleased
+        event.accept()
+
+    def mouseDoubleClickEvent(self, event):
+        event.accept()  # 위젯의 더블클릭(이름 편집 등)으로 새지 않게
+
+    def wheelEvent(self, event):
+        steps = event.angleDelta().y() / 120 or event.angleDelta().x() / 120
+        if steps:
+            self.setValue(self.value() + round(steps * self._wheel_step))
+        event.accept()
+
+    def paintEvent(self, event):
+        t = theme.current()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        left, right = self._span()
+        cy = self.height() / 2
+        x = self._x_of(self.value())
+        g = self.GROOVE_H
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(t.overlay_color(40))
+        painter.drawRoundedRect(QRectF(left, cy - g / 2, right - left, g), g / 2, g / 2)
+        painter.setBrush(QColor(t.accent))
+        if x > left:
+            painter.drawRoundedRect(QRectF(left, cy - g / 2, x - left, g), g / 2, g / 2)
+        active = self.isSliderDown() or self.underMouse()
+        r = self.HANDLE_R + (1 if active else 0)
+        painter.setPen(QPen(QColor(t.bg), 1.5))
+        painter.drawEllipse(QPointF(x, cy), r, r)
 
 
 # ==================================================
