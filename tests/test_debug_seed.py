@@ -411,8 +411,8 @@ def test_calendar_page_first_with_spread_examples(debug_dir):
     steps_a = [i["text"] for i in items if i["parent_id"] == next(
         i["id"] for i in items if i["text"].startswith("a.")
     )]
-    # v0.1.39: 이어지는 스크롤 / 입력칸 캘린더 버튼 / 페이지 필터 / 추가할 페이지
-    for word in ("이어짐", "입력칸 왼쪽 캘린더 버튼", "페이지 필터", "추가할 페이지"):
+    # v0.1.39: 이어지는 스크롤 / 입력칸 캘린더 버튼 / 페이지 필터 / 추가할 페이지, v0.1.40: (@ 피커 / 칸은 항목명만
+    for word in ("이어짐", "입력칸 왼쪽 캘린더 버튼", "페이지 필터", "추가할 페이지", "리마인더 피커가 고른 날", "칸마다 항목명만"):
         assert any(word in step for step in steps_a), word
     dated = [i for i in items if todo_store.due_at(i) is not None]
     days = {todo_store.due_at(i).date() for i in dated}
