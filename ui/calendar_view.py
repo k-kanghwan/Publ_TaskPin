@@ -1,6 +1,6 @@
 """캘린더 그리기 부품 ("멍청한 뷰") - 별도 창(ui/calendar_window)과 TODO 고정 페이지 "캘린더"(CalendarPane)가 함께 쓴다.
 
-- MonthGrid: 월간 6주 칸. full(창)은 칸마다 "HH:mm 제목" 줄(Task 는 옅은 막대, 할 일은 태그색 막대)을 들어가는 만큼
+- MonthGrid: 월간 6주 칸. full(창)은 칸마다 항목명 줄(시각은 목록 / 툴팁에, Task 는 옅은 막대, 할 일은 태그색 막대)을 들어가는 만큼
   쌓고 넘치면 "+N", compact(페이지)는 점 3개까지. 오늘은 강조색 동그라미, 고른 날은 옅은 강조색.
 - WeekView: 7열 x 시간 축. Task 는 시작~종료 블록(겹치면 칸을 나눔), 할 일은 시각에 점 + 제목, 오늘 열에 지금 시각 선.
 - DayAgenda: 고른 날의 Task / 할 일 목록 + 그날 할 일 추가 입력칸. 할 일은 체크, 지난 Task 는 눌러서 상세 업무를 펼친다.
@@ -567,7 +567,7 @@ class MonthGrid(QWidget):
         if not in_month:
             pen.setAlpha(120)
         painter.setPen(pen)
-        text = f"{entry.start:%H:%M} {_title(entry)}"
+        text = _title(entry)  # 시각은 오른쪽 목록 / 툴팁에 (칸에는 항목명만)
         area = line.adjusted(BAR_WIDTH + 4, 0, -2, 0)
         painted.draw_emoji_text(
             painter, area, self._elide(font, text, area.width()), font
