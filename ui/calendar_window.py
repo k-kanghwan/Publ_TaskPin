@@ -58,9 +58,11 @@ class CalendarWindow(CalendarHost):
         tag_color,
         pages_provider,
         default_target,
+        reminders_provider=None,
     ):
         """pages_provider: () -> 실제 페이지 [{"id", "name"}] (TodoPanel.pages)
-        default_target: () -> 할 일을 넣을 기본 페이지 id (TodoPanel.real_page_id - 마지막으로 본 실제 페이지)"""
+        default_target: () -> 할 일을 넣을 기본 페이지 id (TodoPanel.real_page_id - 마지막으로 본 실제 페이지)
+        reminders_provider: () -> [(datetime, 본문)] (입력칸 `(@` 피커, TodoPanel.reminders)"""
         super().__init__(
             provider,
             target_name,
@@ -68,6 +70,7 @@ class CalendarWindow(CalendarHost):
             tag_color,
             compact=False,
             flags=Qt.Window,
+            reminders_provider=reminders_provider,
         )
         self._cfg = cfg
         self._pages_provider = pages_provider

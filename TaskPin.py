@@ -403,6 +403,7 @@ class TaskPinApp(TrayApp):
                 panel.tag_color,
                 panel.pages,
                 panel.real_page_id,
+                reminders_provider=panel.reminders,
             )
             window.todo_open.connect(self.widget.show_todo)
             window.todo_toggled.connect(panel.set_done)

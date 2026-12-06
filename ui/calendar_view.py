@@ -3,7 +3,7 @@
 - MonthGrid: 월간 6주 칸. full(창)은 칸마다 항목명 줄(시각은 목록 / 툴팁에, Task 는 옅은 막대, 할 일은 태그색 막대)을 들어가는 만큼
   쌓고 넘치면 "+N", compact(페이지)는 점 3개까지. 오늘은 강조색 동그라미, 고른 날은 옅은 강조색.
 - WeekView: 7열 x 시간 축. Task 는 시작~종료 블록(겹치면 칸을 나눔), 할 일은 시각에 점 + 제목, 오늘 열에 지금 시각 선.
-- DayAgenda: 고른 날의 Task / 할 일 목록 + 그날 할 일 추가 입력칸. 할 일은 체크, 지난 Task 는 눌러서 상세 업무를 펼친다.
+- DayAgenda: 고른 날의 Task / 할 일 목록 + 그날 할 일 추가 입력칸(`(@` 리마인더 피커 - 고른 날로 시작). 할 일은 체크, 지난 Task 는 눌러서 상세 업무를 펼친다.
 - CalendarHost: 위 부품을 묶어 날짜 고르기 / 달·주 넘기기 / 보이기 토글 / 다시 읽기를 맡는 바탕.
   데이터는 읽지 않고 provider(날짜들, 보관 포함) -> [calendar_data.Entry] 로 받는다 (TaskPinApp 이 만든다).
 둥근 모양과 글자는 모두 QPainter(Antialiasing)로 그린다 (스타일시트 border-radius 는 배율에서 깨짐).
@@ -44,7 +44,7 @@ from manager import task_store
 from ui import menus, painted, theme
 from ui.smooth_scroll import SCROLL_ANIM_MS, SmoothScroll
 from ui.task_history import RESULT_TEXT, time_range
-from ui.text_input import SnippetLineEdit
+from ui.reminder_picker import DEFAULT_TIME, TodoInput
 from ui.theme import px
 
 MONTH = "month"
@@ -210,7 +210,7 @@ def calendar_boxes(t: theme.Theme) -> list:
         (QPushButton, "calNav", nav),
         (QPushButton, "calView", view),
         (QPushButton, None, None),
-        (SnippetLineEdit, None, painted.input_box(t, border_alpha=30)),
+        (TodoInput, None, painted.input_box(t, border_alpha=30)),
     ]
 
 
@@ -1034,10 +1034,9 @@ class WeekView(QWidget):
 # ==================================================
 # 고른 날 목록
 # ==================================================
-class _AddEdit(SnippetLineEdit):
-    """그날 할 일 추가 입력칸: Esc 는 비우고, 비어 있으면 빠져나간다 (escaped)"""
-
-    escaped = Signal()
+class _AddEdit(TodoInput):
+    """그날 할 일 추가 입력칸: 위젯 입력칸처럼 `(@` 리마인더 피커와 스니펫.
+    Esc 는 비우고, 비어 있으면 빠져나간다 (escaped)"""
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape:
@@ -1517,9 +1516,11 @@ class DayAgenda(QWidget):
         tag_color,
         open_on_double: bool,
         page_picker: bool = False,
+        reminders_provider=None,
         parent=None,
     ):
-        """page_picker: 입력칸 위에 "추가할 페이지" 드롭다운 (창). 없으면 placeholder 에 "→ 페이지" (페이지)"""
+        """page_picker: 입력칸 위에 "추가할 페이지" 드롭다운 (창). 없으면 placeholder 에 "→ 페이지" (페이지)
+        reminders_provider: () -> [(datetime, 본문)] (`(@` 피커에 보여줄 기존 리마인더, 없으면 빈 목록)"""
         super().__init__(parent)
         self.tag_color = tag_color
         self.open_on_double = (
@@ -1554,7 +1555,11 @@ class DayAgenda(QWidget):
             row.addWidget(self.target)
             row.addStretch(1)
             layout.addLayout(row)
-        self.input = _AddEdit(snippets_provider)
+        self.input = _AddEdit(
+            reminders_provider or (lambda: []),
+            snippets_provider,
+            default_provider=self._picker_start,
+        )
         self.input.returnPressed.connect(self._on_return)
         self.input.escaped.connect(self.escaped)
         layout.addWidget(self.input)
@@ -1605,6 +1610,13 @@ class DayAgenda(QWidget):
     def add_time(self):
         return self._at
 
+    def _picker_start(self) -> datetime:
+        """`(@` 피커가 시작할 시각: 고른 날 + 주간 더블클릭 시각(없으면 09:00)"""
+        hh, mm = map(int, (self._at or DEFAULT_TIME).split(":"))
+        return datetime.combine(self._day, datetime.min.time()).replace(
+            hour=hh, minute=mm
+        ).astimezone()
+
 
 # ==================================================
 # 창 / 페이지 공통 바탕
@@ -1630,6 +1642,7 @@ class CalendarHost(QWidget):
         compact: bool,
         parent=None,
         flags=None,
+        reminders_provider=None,
     ):
         if flags is None:
             super().__init__(parent)
@@ -1670,6 +1683,7 @@ class CalendarHost(QWidget):
             tag_color,
             open_on_double=compact,
             page_picker=not compact,
+            reminders_provider=reminders_provider,
         )
         self.agenda.todo_toggled.connect(self.todo_toggled)
         self.agenda.todo_open.connect(self.todo_open)
@@ -1870,7 +1884,13 @@ class CalendarPane(CalendarHost):
     목록의 할 일은 더블클릭 / 우클릭 "원래 페이지에서 보기"로 그 페이지로 간다."""
 
     def __init__(
-        self, provider, target_name, snippets_provider, tag_color, parent=None
+        self,
+        provider,
+        target_name,
+        snippets_provider,
+        tag_color,
+        parent=None,
+        reminders_provider=None,
     ):
         super().__init__(
             provider,
@@ -1879,6 +1899,7 @@ class CalendarPane(CalendarHost):
             tag_color,
             compact=True,
             parent=parent,
+            reminders_provider=reminders_provider,
         )
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
