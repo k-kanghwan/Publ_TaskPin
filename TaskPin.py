@@ -143,6 +143,9 @@ class TaskPinApp(TrayApp):
         panel.calendar_filters_changed.connect(self._refresh_calendars)
         panel.calendar_page_filter_changed.connect(self._refresh_calendars)
         panel.task_open_requested.connect(self._open_calendar_task)
+        # 페이지 칩 우클릭으로 고정 페이지 표시를 바꿈 - 열린 설정창 Pages 탭도 맞춘다
+        panel.pending_visibility_changed.connect(self._sync_settings_pages)
+        panel.calendar_visibility_changed.connect(self._sync_settings_pages)
         self.widget.quit_requested.connect(self.app_close)
         self.widget.visibility_changed.connect(self.sync_widget_toggle_action)
         self.widget.reminder_due.connect(
@@ -380,6 +383,7 @@ class TaskPinApp(TrayApp):
             self._settings.config_imported.connect(self.apply_imported_config)
             self._settings.app_icon_changed.connect(self._apply_app_icon)
             self._settings.task_history_changed.connect(self._refresh_history)
+            self._settings.fixed_pages_changed.connect(self.widget.apply_fixed_pages)
             self._settings.opacity_changed.connect(self.widget.apply_opacity)
             self._settings.popup_changed.connect(self.apply_popup_appearance)
             self._settings.data_reset.connect(self.reload_data)
@@ -388,6 +392,10 @@ class TaskPinApp(TrayApp):
 
     def _on_settings_destroyed(self):
         self._settings = None
+
+    def _sync_settings_pages(self, *_):
+        if self._settings is not None:
+            self._settings.refresh_pages()
 
     # ==========================
     # 캘린더 (창 ui/calendar_window + TODO 고정 페이지 "캘린더" - manager/calendar_data)
